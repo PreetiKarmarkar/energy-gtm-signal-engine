@@ -174,23 +174,35 @@ fails if the old "not supported by this build" cards reappear on this screen.
 
 Picking "Operations & Maintenance" does not ask which of its three products you mean
 first — it shows the twenty best accounts **across all three at once**, each one
-appearing exactly once even when it qualifies for several. A company's row names the
-product it is shown under — its strongest of the three, by that product's own score,
-nothing blended or re-weighted — and names what else it is relevant for underneath:
+appearing exactly once even when it qualifies for several, **numbered 1 through 20**
+so the ranking itself is visible at a glance. A company's row names the product it is
+shown under — its strongest of the three, by that product's own score, nothing
+blended or re-weighted — and names what else it is relevant for underneath:
 *"Inspection and monitoring · also O&M services, Equipment repair and refurbishment."*
 The de-duplication matters as much as the aggregation: summing three products' counts
 would have read as more accounts than the category holds, the same error the taxonomy
 build caught on screen 1 in an earlier phase.
+
+A Texas map sits above the list, one dot per project in the ERCOT interconnection
+queue, sized by megawatt and colored by technology, at its county centroid (the data
+has no finer-grained coordinate). It is the same map regardless of the category on
+screen — any seller's accounts may hold queued projects — so it answers "where is
+this market concentrated" once rather than once per category. Clicking a county
+filters the list below to it; hovering a dot names the project.
 
 The specific product becomes an **optional filter**, not a gate — a row of chips above
 the list narrows the same ranking rather than asking a second question:
 
 ![The optional product filter](docs/01b-what-product.png)
 
-Twenty rows, four columns: who, how big in plain language, why now in one sentence, and
-one button. Twenty is a week of calling, not a dataset to browse — and it is *up to*
-twenty, because a list of 20 padded with weak accounts is worse than a list of 8 good
-ones. Interconnection consulting returns 8 outreach-ready accounts and says so.
+Twenty rows, five columns: rank, who, how big (with a thin bar under the number,
+scaled to the strongest account on screen), a three-fact **signal** — strongest
+evidence, timing, technology, such as *"Agreement signed · Q4 2029 · Wind"* — and one
+button. The signal column replaced a full sentence that repeated the same structure on
+every row; the one fact that differs between companies used to take a full read to
+find. Twenty is a week of calling, not a dataset to browse — and it is *up to* twenty,
+because a list of 20 padded with weak accounts is worse than a list of 8 good ones.
+Interconnection consulting returns 8 outreach-ready accounts and says so.
 
 A line above the list states the coverage behind it, for whatever the current view is
 (the whole category, or one product once a chip narrows it), because the asset classes
@@ -217,11 +229,17 @@ trust in one glance.
 
 ![One company](docs/03-company.png)
 
-One scrolling page, three sections, no tabs and no nested panels: **what they run and
-what they're building** (their assets, each tagged Operating or Development, with
-non-addressable classes dimmed), **why they need what you sell**, and **what to say**
-(a copyable opening message with one ask, plus the job titles that usually own the
-purchase).
+One scrolling page, four sections, no tabs and no nested panels: **what they run and
+what they're building** (their assets, non-addressable classes dimmed), **when it is
+coming online** (a timeline of every non-operating asset's target date, filled if its
+interconnection agreement is signed, outlined if not), **why they need what you sell**
+(three one-line facts, not a paragraph), and **what to say** (a copyable opening
+message with one ask, plus the job titles that usually own the purchase). The asset
+table itself dropped its own Status column — within one company's queued projects the
+status is usually identical down every row, which told a reader nothing twenty times
+in a row. It is folded into the Timing column instead, and only printed for whichever
+rows are *not* that table's own majority class, so the one asset that is a different
+stage from the rest of the account still stands out.
 
 ![How we scored this company](docs/04-how-we-scored.png)
 
@@ -438,6 +456,11 @@ halves inline for offline use and opens from disk with no server.
 | Queue | [ERCOT GIS Report](https://www.ercot.com/gridinfo/resource) | Projects, entity, county, MW, fuel/technology, requested COD, study phase, IA date | Texas | ✅ |
 | Outcomes | Same ERCOT workbook — Inactive, Cancellation, Commissioning sheets | Viability evidence and attributable outcomes | Texas | ✅ |
 | History | Previous 3 GIS Reports | Directional month-over-month momentum | Texas | ✅ |
+| Geography | [US Census Bureau, 2023 Gazetteer Files](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | County centroid (`pipeline/sources/tx_geo.py`), for the account-list map only | Texas, 254 counties | — |
+
+The Gazetteer file places a dot; it never scores one. It carries no capacity, company
+or timing fact and plays no part in `scoring.py` — it is why that row has no update
+cadence to report.
 
 Both sources publish monthly, and the UI says so. Neither is presented as more current
 than it is: a monthly inventory is never described as news.
@@ -689,7 +712,7 @@ so a breakdown always sums to the score printed above it.
 | 7 | Every asset carries capacity, technology, geography and an addressability mask |
 | 8 | Every technology in the data has a multiplier in every profile |
 | 9 | Sample-data flags match the sources actually used |
-| 10 | Every recommended account has a why-now line; nothing deprioritized carries one |
+| 10 | Every recommended account has a why-now line and a signal (within an 8-word budget); nothing deprioritized carries either, and need/need_bullets never disagree on whether a pair was budgeted a pitch |
 | 11 | Every asset is a well-formed member of its class |
 | 12 | No profile leads with an asset class it does not sell to |
 | 13 | **Operating-only profiles put no weight on components that cannot discriminate** |
@@ -846,6 +869,7 @@ pipeline/
   sources/
     eia_860.py          EIA-860M index walk, download, national parse, sample I/O
     ercot_queue.py      MIS discovery, download, queue + outcome sheet parsing
+    tx_geo.py           TX county centroids (US Census Gazetteer), map display only
   history.py            month-over-month diffing, directional events, attribution
   normalize.py          company-name canonicalization, technology + stage mapping
   profiles.py           plant aggregation, materiality floor, company rollup,

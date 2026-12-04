@@ -237,6 +237,21 @@ def run(dataset: dict) -> list:
             if text and not text.strip().endswith("."):
                 raise SelfTestError("%s / %s why-now line is unterminated"
                                     % (company["company"], key))
+            # The account list reads "signal", not why_now -- a compressed version
+            # of the same driver, following the account list's own existence rule
+            # (present for every recommended account, absent for every
+            # deprioritized one) but not its grammar: a fact-tag is not a sentence,
+            # so it carries no period, and it is held to a hard word budget instead.
+            signal = company["signal"][i]
+            if qualified and not (signal or "").strip():
+                raise SelfTestError("%s / %s is a recommended account but has no "
+                                    "signal" % (company["company"], key))
+            if not qualified and signal is not None:
+                raise SelfTestError("%s / %s is deprioritized but carries a signal"
+                                    % (company["company"], key))
+            if signal and len([w for w in signal.split() if w != "·"]) > 8:
+                raise SelfTestError("%s / %s signal is over the 8-word budget: %r"
+                                    % (company["company"], key, signal))
             if key in cards:
                 for field in ("need", "draft"):
                     pitch = company[field][i]
@@ -246,6 +261,23 @@ def run(dataset: dict) -> list:
                     if pitch is not None and not pitch.strip():
                         raise SelfTestError("%s / %s ships an empty %s"
                                             % (company["company"], key, field))
+                need_pitch = company["need"][i]
+                bullets = company["need_bullets"][i]
+                if bullets is not None and not qualified:
+                    raise SelfTestError("%s / %s is deprioritized but carries "
+                                        "need_bullets" % (company["company"], key))
+                if bullets is not None and (
+                        not bullets or any(not b.strip() for b in bullets)):
+                    raise SelfTestError("%s / %s ships an empty need_bullets entry"
+                                        % (company["company"], key))
+                # need and need_bullets are two views of one fact set, generated
+                # together in build.py from the same scored pair; they are pruned
+                # to the same pitch budget there, and checked here as one
+                # invariant so the two can never drift to disagreeing presence.
+                if (need_pitch is not None) != (bullets is not None):
+                    raise SelfTestError("%s / %s need and need_bullets disagree on "
+                                        "whether this pair was budgeted a pitch"
+                                        % (company["company"], key))
             if company["details"][i] is not None and not qualified:
                 raise SelfTestError("%s / %s is deprioritized but ships score detail"
                                     % (company["company"], key))

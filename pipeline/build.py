@@ -33,6 +33,7 @@ from . import profiles as profiles_mod
 from . import outreach
 from . import scoring
 from .sources import eia_860, ercot_queue
+from .sources.tx_geo import TX_COUNTY_CENTROID
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ERCOT_SAMPLE = os.path.join(ROOT, "data", "sample", "ercot_gis_sample.csv")
@@ -55,7 +56,7 @@ APP_DETAIL_PATH = os.path.join(ROOT, "app", "details.json")
 # Kept in one place because three things have to agree: what render_app strips out of
 # companies.json, what it writes to details.json, and what the self-test checks the
 # page does not read before that file lands.
-DETAIL_FIELDS = ("draft", "need", "details", "sub", "projects",
+DETAIL_FIELDS = ("draft", "need", "need_bullets", "details", "sub", "projects",
                  "rollup_rules", "existing_plant_names")
 # The standalone build: everything inline, so the file opens from disk with no server
 # and no network. Larger and slower to first paint; the one to use offline.
@@ -303,6 +304,14 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
              if recommended[i] else None)
             for i, k in enumerate(seller_keys)
         ]
+        # The same column, compressed to three facts instead of a sentence: the
+        # account list shows this, not why_now, which stays in the dataset only
+        # because the detail-screen score breakdown still reads from it.
+        row["signal"] = [
+            (profiles_mod.build_signal(profile, scored[k], as_of)
+             if recommended[i] else None)
+            for i, k in enumerate(seller_keys)
+        ]
 
         # Copy for the workflow screens. Generated here, never in the page, so there is
         # one auditable place where the product makes a claim about an account. Only
@@ -324,6 +333,9 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
         row["need"] = [(outreach.build_need(profile, scored[k], k, as_of)
                         if recommended[i] else None)
                        for i, k in enumerate(seller_keys)]
+        row["need_bullets"] = [(outreach.build_need_bullets(profile, scored[k], k, as_of)
+                               if recommended[i] else None)
+                              for i, k in enumerate(seller_keys)]
         row["draft"] = [(outreach.build_draft(profile, scored[k], k, as_of)
                          if recommended[i] else None)
                         for i, k in enumerate(seller_keys)]
@@ -701,6 +713,37 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
         "companies": companies,
     }
 
+    # A flat, map-ready slice of the ERCOT interconnection queue: one row per TX
+    # queued project, carrying only what the account-list map draws. Built at the
+    # dataset level (not per company) so screen 2 can paint it from the small inline
+    # payload immediately, rather than waiting on the company-record files, which
+    # carry the full project list but arrive later and only for whichever company
+    # the user opens. County, not project, is the join key to the centroid table:
+    # the data has no project-level coordinate, so every project in a county plots
+    # at that county's centroid.
+    queue_map = []
+    skipped_counties = set()
+    for company in companies:
+        for p in company.get("projects", []):
+            if p.get("asset_state") != "queued" or p.get("state") != "TX":
+                continue
+            centroid = TX_COUNTY_CENTROID.get(p["county"])
+            if not centroid:
+                skipped_counties.add(p["county"])
+                continue
+            queue_map.append({
+                "company": company["company"], "county": p["county"],
+                "lat": centroid[0], "lon": centroid[1],
+                "tech": p["tech"], "mw": p["capacity_mw"], "cod": p.get("cod"),
+                "stage": p.get("stage"), "project": p["project_name"],
+            })
+    if skipped_counties:
+        raise RuntimeError("no centroid for TX counties in the queue: %s"
+                           % sorted(skipped_counties))
+    dataset["tx_queue_map"] = queue_map
+    log.append("Texas map: plotted %d queued projects across %d counties."
+               % (len(queue_map), len({r["county"] for r in queue_map})))
+
     verify_browser_math(dataset)
     log.append("Verified page-side score arithmetic matches Python for all %d companies "
                "x %d seller profiles." % (len(companies), len(seller_keys)))
@@ -762,6 +805,7 @@ def prune_pitches(companies: list, seller_keys: list) -> dict:
         for i in range(len(seller_keys)):
             if (i, c["company_key"]) not in keep:
                 c["need"][i] = None
+                c["need_bullets"][i] = None
                 c["draft"][i] = None
                 c["details"][i] = None
     return {
