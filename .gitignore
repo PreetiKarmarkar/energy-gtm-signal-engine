@@ -1,0 +1,35 @@
+# Virtualenv (created by refresh.sh)
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Downloaded source workbooks. Large, reproducible from ERCOT on demand,
+# and re-fetched by refresh.sh.
+data/raw/
+
+# Build outputs. Regenerate with ./refresh.sh -- committing an 8 MB generated
+# HTML file would bloat the history on every monthly refresh.
+data/dataset.json
+app/index.html
+app/index.split.html
+app/dataset.json
+
+# Secrets. This project uses no credentials or API keys; these patterns exist so
+# that stays true.
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+secrets.*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

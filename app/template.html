@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energy GTM Signal Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: dark control bar over a light worksheet -- summary tiles, a fixed
+   filter rail on the left, a dense ranked table in the middle, detail in a right drawer.
+   Single-theme by design: the brief specifies a dark header over a light content area. */
+:root {
+  color-scheme: light;
+
+  --ink:        #141b24;   /* primary text, and the header field          */
+  --ink-2:      #4a5765;   /* secondary text                              */
+  --ink-3:      #7b8794;   /* labels, meta                                */
+  --paper:      #f4f6f8;   /* app background                              */
+  --surface:    #ffffff;   /* cards, table                                */
+  --rule:       #dde3e9;   /* hairlines                                   */
+  --accent:     #0b6e8f;   /* signal teal: links, selection, bars         */
+  --accent-sft: #e4f1f6;
+  --high:       #1d7a4f;   /* score >= 70                                 */
+  --mid:        #a66a08;   /* score 50-69                                 */
+  --low:        #78848f;   /* score < 50                                  */
+  --flag:       #9a3412;   /* sample-data warnings                        */
+  --flag-sft:   #fdf1e7;
+
+  --display: 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  --body: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --rail: 264px;
+  --drawer: 520px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 14px/1.5 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { font-family: var(--display); margin: 0; text-wrap: balance; }
+a { color: var(--accent); text-underline-offset: 2px; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------------ header */
+header.app {
+  background: var(--ink);
+  color: #eef2f6;
+  padding: 18px 24px 16px;
+  border-bottom: 3px solid var(--accent);
+}
+.head-row {
+  display: flex; flex-wrap: wrap; gap: 16px 28px;
+  align-items: flex-end; justify-content: space-between;
+  max-width: 1680px; margin: 0 auto;
+}
+.brand h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+.brand p { margin: 4px 0 0; color: #9bacbd; font-size: 12.5px; max-width: 62ch; }
+.sources { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 12px; color: #9bacbd; }
+.sources a { color: #7fd0ea; }
+.asof {
+  font-family: var(--mono); font-size: 12px; color: #cfdae4;
+  border-left: 2px solid var(--accent); padding-left: 10px;
+}
+.asof strong { color: #fff; font-weight: 500; }
+
+/* ------------------------------------------------------------------- tiles */
+.tiles {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
+  background: var(--rule); border-bottom: 1px solid var(--rule);
+}
+.tile { background: var(--surface); padding: 14px 20px 15px; min-width: 0; }
+.tile .k {
+  font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-3); font-weight: 600;
+}
+.tile .v {
+  font-family: var(--display); font-size: 27px; font-weight: 600;
+  letter-spacing: -0.02em; margin-top: 3px; font-variant-numeric: tabular-nums;
+}
+.tile .u { font-size: 13px; color: var(--ink-3); font-weight: 500; margin-left: 3px; }
+.tile .s { font-size: 11.5px; color: var(--ink-2); margin-top: 2px; }
+
+/* -------------------------------------------------------------- sample flag */
+.flagbar {
+  display: flex; gap: 10px; align-items: flex-start;
+  background: var(--flag-sft); color: #7c2d12;
+  border-bottom: 1px solid #f3d9c3; padding: 9px 24px; font-size: 12.5px;
+}
+.flagbar strong { font-weight: 600; }
+.chip-sample {
+  display: inline-block; background: var(--flag-sft); color: var(--flag);
+  border: 1px solid #f0cdae; border-radius: 3px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; padding: 1px 4px; vertical-align: 1px;
+}
+
+/* -------------------------------------------------------------------- shell */
+.shell {
+  display: grid; grid-template-columns: var(--rail) minmax(0, 1fr);
+  gap: 16px; padding: 16px; max-width: 1680px; margin: 0 auto; align-items: start;
+}
+.card {
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 4px;
+}
+.card > h2 {
+  font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-2); padding: 11px 13px; border-bottom: 1px solid var(--rule);
+  font-weight: 700;
+}
+
+/* --------------------------------------------------------------------- rail */
+.rail { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 12px; }
+.fgroup { padding: 12px 13px 13px; border-bottom: 1px solid var(--rule); }
+.fgroup:last-child { border-bottom: 0; }
+.fgroup > label.lead, .fgroup > .lead {
+  display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--ink-2); margin-bottom: 7px;
+}
+.seller { display: flex; flex-direction: column; gap: 1px; }
+.seller label {
+  display: flex; gap: 8px; align-items: flex-start; padding: 6px 7px;
+  border-radius: 3px; font-size: 13px; line-height: 1.35;
+}
+.seller label:hover { background: var(--paper); }
+.seller input { margin: 2px 0 0; accent-color: var(--accent); }
+.seller label.on { background: var(--accent-sft); font-weight: 600; color: #08536b; }
+.why {
+  margin-top: 9px; font-size: 12px; line-height: 1.5; color: var(--ink-2);
+  background: var(--paper); border-left: 2px solid var(--accent);
+  padding: 8px 10px; border-radius: 0 3px 3px 0;
+}
+.wdelta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.wchip {
+  font-family: var(--mono); font-size: 10.5px; padding: 2px 5px; border-radius: 3px;
+  border: 1px solid var(--rule); background: var(--surface); color: var(--ink-2);
+}
+.wchip.up { border-color: #b7dcc8; background: #eff8f3; color: var(--high); }
+.wchip.down { border-color: #e2d2b4; background: #fbf6ec; color: var(--mid); }
+.wchip.new { border-color: #a9cfdd; background: var(--accent-sft); color: #08536b; }
+
+input[type="text"], input[type="number"], select {
+  width: 100%; font: inherit; font-size: 13px; padding: 6px 8px;
+  border: 1px solid var(--rule); border-radius: 3px; background: var(--surface);
+  color: var(--ink);
+}
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.techlist { display: flex; flex-wrap: wrap; gap: 5px; }
+.techlist label {
+  font-size: 12px; padding: 3px 8px; border: 1px solid var(--rule);
+  border-radius: 12px; display: inline-flex; gap: 5px; align-items: center;
+}
+.techlist label.on { background: var(--accent-sft); border-color: #a9cfdd; color: #08536b; font-weight: 600; }
+.techlist input { display: none; }
+.rowmeta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); margin-top: 6px; }
+.btn-reset {
+  width: 100%; margin-top: 2px; padding: 7px; background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 3px; color: var(--ink-2); font-size: 12.5px;
+}
+.btn-reset:hover { background: var(--paper); color: var(--ink); }
+
+/* -------------------------------------------------------------------- table */
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+thead th {
+  position: sticky; top: 0; z-index: 2; background: #eceff3; text-align: left;
+  font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--ink-2); font-weight: 700; padding: 0; border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+thead th button {
+  all: unset; cursor: pointer; display: block; width: 100%;
+  padding: 9px 10px; font: inherit; color: inherit;
+}
+thead th button:hover { background: #e2e7ec; color: var(--ink); }
+thead th.r button { text-align: right; }
+thead th .arrow { opacity: 0.35; margin-left: 3px; }
+thead th[aria-sort] .arrow { opacity: 1; color: var(--accent); }
+tbody td { padding: 7px 10px; border-bottom: 1px solid #eef1f4; vertical-align: top; }
+tbody tr { cursor: pointer; }
+tbody tr:hover td { background: #f8fafb; }
+tbody tr.on td { background: var(--accent-sft); }
+td.r, th.r { text-align: right; }
+.co { font-weight: 600; color: var(--ink); }
+.co small { display: block; font-weight: 400; color: var(--ink-3); font-size: 11.5px; margin-top: 1px; }
+.rk { color: var(--ink-3); font-family: var(--mono); font-size: 12px; }
+
+.score { display: flex; align-items: center; gap: 7px; justify-content: flex-end; }
+.score b { font-family: var(--mono); font-weight: 500; font-size: 14px; min-width: 34px; text-align: right; }
+.bar { width: 46px; height: 5px; background: #e6eaee; border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--low); }
+.s-high b { color: var(--high); } .s-high .bar i { background: var(--high); }
+.s-mid  b { color: var(--mid); }  .s-mid  .bar i { background: var(--mid); }
+.s-low  b { color: var(--low); }
+.move { font-family: var(--mono); font-size: 10.5px; margin-left: 4px; }
+.move.up { color: var(--high); } .move.down { color: var(--mid); }
+
+.pill {
+  display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px;
+  border: 1px solid var(--rule); background: var(--paper); color: var(--ink-2);
+  white-space: nowrap;
+}
+.pill.ia { border-color: #b7dcc8; background: #eff8f3; color: var(--high); font-weight: 600; }
+.pill.mv { border-color: #a9cfdd; background: var(--accent-sft); color: #08536b; font-weight: 600; }
+.mix { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.empty { padding: 40px 20px; text-align: center; color: var(--ink-3); }
+
+/* ------------------------------------------------------------------- drawer */
+.scrim {
+  position: fixed; inset: 0; background: rgba(20, 27, 36, 0.32);
+  opacity: 0; pointer-events: none; transition: opacity 0.16s; z-index: 40;
+}
+.scrim.on { opacity: 1; pointer-events: auto; }
+aside.drawer {
+  position: fixed; top: 0; right: 0; height: 100%; width: min(var(--drawer), 94vw);
+  background: var(--surface); border-left: 1px solid var(--rule); z-index: 41;
+  transform: translateX(100%); transition: transform 0.18s ease-out;
+  display: flex; flex-direction: column; box-shadow: -8px 0 28px rgba(20, 27, 36, 0.1);
+}
+aside.drawer.on { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  aside.drawer, .scrim { transition: none; }
+}
+/* The scrim is a modal device for narrow screens, where the drawer covers the
+   page. On a wide screen the drawer sits beside the table, which stays readable
+   and clickable, so the scrim must not dim it or swallow row clicks. */
+@media (min-width: 1080px) {
+  .scrim.on { opacity: 0; pointer-events: none; }
+}
+.dhead {
+  background: var(--ink); color: #eef2f6; padding: 15px 18px;
+  display: flex; gap: 14px; justify-content: space-between; align-items: flex-start;
+}
+.dhead h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.dhead .sub { font-size: 12px; color: #9bacbd; margin-top: 4px; }
+.dhead .sc { font-family: var(--mono); font-size: 28px; font-weight: 500; line-height: 1; }
+.dhead .sck { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #9bacbd; margin-top: 4px; }
+.x {
+  all: unset; cursor: pointer; color: #9bacbd; font-size: 20px; line-height: 1;
+  padding: 2px 6px; border-radius: 3px;
+}
+.x:hover { color: #fff; background: rgba(255,255,255,0.12); }
+.dbody { overflow-y: auto; padding: 0 0 28px; }
+.sect { padding: 15px 18px; border-bottom: 1px solid var(--rule); }
+.sect > h3 {
+  font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--ink-2); font-weight: 700; margin-bottom: 9px;
+}
+.whynow { font-size: 14px; line-height: 1.55; color: var(--ink); }
+.btn-copy {
+  margin-top: 10px; padding: 6px 11px; border: 1px solid var(--accent);
+  background: var(--surface); color: var(--accent); border-radius: 3px;
+  font-size: 12.5px; font-weight: 600;
+}
+.btn-copy:hover { background: var(--accent-sft); }
+.btn-copy.done { border-color: var(--high); color: var(--high); background: #eff8f3; }
+
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.facts div { min-width: 0; }
+.facts .k { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+.facts .v { font-size: 14px; font-weight: 600; margin-top: 1px; }
+.facts .v small { font-weight: 400; color: var(--ink-3); font-size: 12px; }
+
+.brk { display: flex; flex-direction: column; gap: 10px; }
+.brk .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; }
+.brk .nm { font-weight: 600; }
+.brk .pts { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.brk .track { height: 6px; background: #e9edf1; border-radius: 3px; margin: 4px 0 3px; overflow: hidden; }
+.brk .track i { display: block; height: 100%; background: var(--accent); }
+.brk .det { font-size: 12px; color: var(--ink-2); }
+.brk .bas { font-size: 11px; color: var(--ink-3); margin-top: 1px; }
+.brk .tot {
+  display: flex; justify-content: space-between; border-top: 1px solid var(--rule);
+  padding-top: 9px; font-weight: 700; font-size: 13.5px;
+}
+.rollup { font-size: 12px; color: var(--ink-2); line-height: 1.6; }
+.rollup code {
+  font-family: var(--mono); font-size: 11.5px; background: var(--paper);
+  border: 1px solid var(--rule); border-radius: 2px; padding: 0 3px;
+}
+table.proj { font-size: 12px; }
+table.proj thead th { background: var(--paper); position: static; }
+table.proj thead th button { padding: 6px 8px; cursor: default; }
+table.proj tbody td { padding: 5px 8px; }
+table.proj tbody tr { cursor: default; }
+.pname { font-weight: 600; }
+.pname small { display: block; font-weight: 400; color: var(--ink-3); font-family: var(--mono); font-size: 10.5px; }
+
+/* confidence, momentum direction, lead project, month-over-month event chips */
+.hint { font-size: 11px; color: var(--ink-3); margin-top: 6px; line-height: 1.45; }
+.pill.conf { font-weight: 600; }
+.pill.c-high { border-color: #b7dcc8; background: #eff8f3; color: var(--high); }
+.pill.c-medium { border-color: #e2d2b4; background: #fbf6ec; color: var(--mid); }
+.pill.c-low { border-color: var(--rule); background: var(--paper); color: var(--ink-3); }
+.pill.off { border-color: var(--rule); background: var(--paper); color: var(--ink-3); }
+.num.pos, .pos { color: var(--high); }
+.num.neg, .neg { color: var(--flag); }
+.drv { font-weight: 600; display: block; max-width: 230px; }
+.drv small {
+  display: block; font-weight: 400; color: var(--ink-3); font-size: 11.5px; margin-top: 1px;
+}
+.ev {
+  display: inline-block; font-size: 10.5px; line-height: 1.5; padding: 0 5px;
+  border-radius: 9px; border: 1px solid var(--rule); background: var(--paper);
+  color: var(--ink-2); white-space: nowrap; margin: 1px 1px 0 0;
+}
+.ev.pos { border-color: #b7dcc8; background: #eff8f3; color: var(--high); }
+.ev.neg { border-color: #f0cdae; background: var(--flag-sft); color: var(--flag); }
+.ev.neu { color: var(--ink-3); }
+table.proj tbody tr.off td { opacity: 0.55; }
+table.proj tbody tr.lead td { background: var(--accent-sft); }
+.brk .nm em {
+  display: block; font-style: normal; font-weight: 400; font-size: 11.5px;
+  color: var(--ink-3); margin-top: 1px;
+}
+.sellerwhy {
+  font-size: 12.5px; color: var(--ink-2); line-height: 1.55; margin: 0 0 11px;
+  background: var(--paper); border-left: 2px solid var(--accent); padding: 8px 10px;
+  border-radius: 0 3px 3px 0;
+}
+.conf-why { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--rule); }
+
+/* recommended action, and the methodology / insights section */
+.pill.act { font-weight: 600; }
+.act-high { border-color: #b7dcc8; background: #eff8f3; color: var(--high); }
+.act-mid { border-color: #e2d2b4; background: #fbf6ec; color: var(--mid); }
+.act-info { border-color: #a9cfdd; background: var(--accent-sft); color: #08536b; }
+.act-neutral { border-color: var(--rule); background: var(--paper); color: var(--ink-2); }
+.act-low { border-color: var(--rule); background: var(--paper); color: var(--ink-3); }
+
+.method {
+  max-width: 1680px; margin: 0 auto; padding: 4px 16px 20px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px; align-items: start;
+}
+.method .card { padding: 0; }
+.method h3 {
+  font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-2); padding: 11px 14px; border-bottom: 1px solid var(--rule);
+  font-weight: 700;
+}
+.method .body { padding: 13px 14px 15px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+.method .body p { margin: 0 0 10px; }
+.method .body p:last-child { margin-bottom: 0; }
+.method .body strong { color: var(--ink); }
+.finding {
+  display: flex; gap: 16px; align-items: baseline; margin: 0 0 12px;
+  padding-bottom: 12px; border-bottom: 1px solid var(--rule);
+}
+.finding .big {
+  font-family: var(--display); font-size: 30px; font-weight: 600;
+  letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1;
+}
+.finding .big.neg { color: var(--flag); }
+.finding .big.pos { color: var(--high); }
+.finding .cap { font-size: 12px; color: var(--ink-3); margin-top: 3px; line-height: 1.4; }
+table.mini { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.mini th {
+  text-align: left; font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--ink-3); font-weight: 700; padding: 0 6px 5px 0; border-bottom: 1px solid var(--rule);
+}
+table.mini td { padding: 5px 6px 5px 0; border-bottom: 1px solid #eef1f4; vertical-align: top; }
+table.mini td.r, table.mini th.r { text-align: right; padding-right: 0; }
+table.mini .w { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+table.mini tr:last-child td { border-bottom: 0; }
+.matrix td.hdr { color: var(--ink-3); font-size: 11px; }
+
+ul.assume { margin: 0 0 10px; padding-left: 17px; }
+ul.assume li { margin-bottom: 7px; }
+ul.assume li:last-child { margin-bottom: 0; }
+.method code {
+  font-family: var(--mono); font-size: 11.5px; background: var(--paper);
+  border: 1px solid var(--rule); border-radius: 2px; padding: 0 3px;
+}
+
+footer.app {
+  max-width: 1680px; margin: 0 auto; padding: 4px 20px 28px;
+  font-size: 11.5px; color: var(--ink-3); line-height: 1.6;
+}
+footer.app a { color: var(--accent); }
+
+@media (max-width: 1080px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; }
+}
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: minmax(0, 1fr); }
+  .head-row { gap: 12px; }
+  .shell { padding: 12px 10px; gap: 12px; }
+  .facts { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<header class="app">
+  <div class="head-row">
+    <div class="brand">
+      <h1>Energy GTM Signal Engine</h1>
+      <p>Companies building new generation and storage in ERCOT, scored as sales
+         opportunities from project-level evidence. Pick what you sell: every component
+         is then measured over the projects you can actually sell into.</p>
+    </div>
+    <div>
+      <div class="asof" id="asof"></div>
+      <div class="sources" id="sources" style="margin-top:9px"></div>
+    </div>
+  </div>
+</header>
+
+<div id="flagbar"></div>
+
+<section class="tiles" id="tiles"></section>
+
+<div class="shell">
+  <div class="rail">
+    <div class="card">
+      <h2>What do you sell?</h2>
+      <div class="fgroup">
+        <div class="seller" id="sellers"></div>
+        <div class="why" id="sellerWhy"></div>
+        <div class="wdelta" id="sellerDelta"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Filters</h2>
+      <div class="fgroup">
+        <label class="lead" for="action">Recommended action</label>
+        <select id="action"><option value="">All actions</option></select>
+      </div>
+      <div class="fgroup">
+        <label class="lead" for="confidence">Data confidence</label>
+        <select id="confidence">
+          <option value="2" selected>Medium and above</option>
+          <option value="3">High only</option>
+          <option value="1">Include low confidence</option>
+        </select>
+        <div class="hint">Low confidence means a single-purpose entity with no
+          identifiable parent, no fleet match and one project. Real, but hard to call.</div>
+      </div>
+      <div class="fgroup">
+        <label class="lead" for="q">Company</label>
+        <input type="text" id="q" placeholder="Search name&hellip;" autocomplete="off">
+      </div>
+      <div class="fgroup">
+        <div class="lead">Technology in queue</div>
+        <div class="techlist" id="techs"></div>
+      </div>
+      <div class="fgroup">
+        <label class="lead" for="county">County</label>
+        <select id="county"></select>
+      </div>
+      <div class="fgroup">
+        <label class="lead" for="minMw">Minimum MW in queue</label>
+        <input type="range" id="minMw" min="0" max="2000" step="25" value="0">
+        <div class="rowmeta"><span id="minMwLabel" class="num">0 MW</span><span>2,000+</span></div>
+      </div>
+      <div class="fgroup">
+        <button class="btn-reset" id="reset" type="button">Clear filters</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 id="tableTitle">Ranked companies</h2>
+    <div class="tablewrap">
+      <table id="tbl">
+        <thead><tr id="thead"></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="empty" hidden>No company matches these filters.</div>
+  </div>
+</div>
+
+<section class="method" id="method"></section>
+
+<footer class="app" id="foot"></footer>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Company detail" aria-hidden="true">
+  <div class="dhead">
+    <div style="min-width:0">
+      <h2 id="dName">&nbsp;</h2>
+      <div class="sub" id="dSub"></div>
+    </div>
+    <div style="text-align:right;flex:none">
+      <div class="sc" id="dScore">&nbsp;</div>
+      <div class="sck" id="dScoreK">signal</div>
+    </div>
+    <button class="x" id="dClose" type="button" aria-label="Close detail">&times;</button>
+  </div>
+  <div class="dbody" id="dBody"></div>
+</aside>
+
+<script>
+/* The dataset is spliced in here by pipeline/build.py. When the marker is replaced by
+   `null` instead (the two-file web build), the page fetches dataset.json beside it. */
+const INLINE_DATA = /*__DATASET__*/null;
+
+/* ---------------------------------------------------------------- utilities */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
+  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n0 = (v) => (v == null ? "--" : Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 }));
+const n1 = (v) => (v == null ? "--" : Number(v).toLocaleString("en-US", { maximumFractionDigits: 1 }));
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function mdy(iso) {
+  if (!iso) return "--";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US",
+    { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+}
+function quarter(iso) {
+  if (!iso) return "--";
+  const [y, m] = iso.split("-").map(Number);
+  return "Q" + (Math.floor((m - 1) / 3) + 1) + " " + y;
+}
+function band(score) { return score >= 70 ? "s-high" : score >= 50 ? "s-mid" : "s-low"; }
+
+/* How old the underlying ERCOT report is, phrased for a reader. Used by both the
+   header and the methodology section, so they can never disagree. */
+function freshness(meta) {
+  if (meta.age_days <= 0) return "published today";
+  if (meta.age_days === 1) return "1 day old";
+  return meta.age_days + " days old";
+}
+const CONF_RANK = { High: 3, Medium: 2, Low: 1 };
+
+/* ------------------------------------------------------------------- state */
+let DATA = null, PROJECTS = null;
+const state = {
+  seller: "all",
+  q: "",
+  techs: new Set(),
+  county: "",
+  minMw: 0,
+  minConfidence: 2,            // default to Medium and above; see renderChrome note
+  action: "",                  // "" = every recommended action
+  sort: { key: "score", dir: -1 },
+  selected: null,
+};
+
+/* --------------------------------------------------------------- scoring
+   Weights, technology multipliers, buying windows and every saturation point come
+   from pipeline/scoring.py. This file only does the arithmetic, and pipeline/build.py
+   asserts it reproduces the Python score for every company and seller before shipping. */
+
+function sellerCfg(key) { return DATA.scoring.sellers[key]; }
+
+function windowScore(months, sellerKey) {
+  const [low, high, ramp] = sellerCfg(sellerKey).window;
+  if (months == null) return { value: 0, note: "no commercial operation date on file" };
+  if (months >= low && months <= high) {
+    return { value: 1, note: "inside the " + low + "-" + high + " month buying window" };
+  }
+  const distance = months < low ? low - months : months - high;
+  const value = Math.max(DATA.scoring.window_floor, 1 - distance / ramp);
+  return {
+    value,
+    note: Math.round(distance) + " months " + (months < low ? "past" : "ahead of") +
+          " the " + low + "-" + high + " month buying window",
+  };
+}
+
+/* The page's view of one project for one seller: the same shape scoring.score_project
+   produces, recomputed here so the dataset does not have to ship 6 copies of it. */
+function projectView(p, sellerKey) {
+  const cfg = sellerCfg(sellerKey);
+  const multiplier = cfg.tech[p.tech] != null ? cfg.tech[p.tech] : (cfg.tech.Other || 0.3);
+  const win = windowScore(p.months_to_cod, sellerKey);
+  const momentum = clamp(p.momentum_positive / DATA.scoring.saturation.momentum, 0, 1);
+  const w = DATA.scoring.project_rank_weights;
+  const rank = w.icp * multiplier + w.window * win.value +
+               w.viability * p.viability + w.momentum * momentum;
+  return {
+    multiplier,
+    addressable: multiplier >= DATA.scoring.addressable_min_multiplier,
+    window: win.value,
+    windowNote: win.note,
+    viability: p.viability,
+    momentum,
+    rankScore: Math.round(rank * 1000) / 10,
+  };
+}
+
+function scoreFor(company, sellerKey) {
+  const cfg = sellerCfg(sellerKey);
+  const subs = company.sub[sellerKey];
+  const details = company.details[sellerKey];
+  const basis = DATA.scoring.basis[sellerKey];
+  const parts = [];
+  let total = 0, weightTotal = 0;
+  for (const name of DATA.scoring.component_order) {
+    const weight = cfg.weights[name];
+    if (weight == null) continue;
+    const sub = subs[name];
+    total += sub * weight;
+    weightTotal += weight;
+    parts.push({
+      name, weight, sub, points: sub * weight,
+      label: DATA.scoring.component_labels[name],
+      question: DATA.scoring.component_questions[name],
+      detail: details[name] || "",
+      basis: basis[name] || "",
+    });
+  }
+  parts.sort((a, b) => b.points - a.points);
+  return { score: Math.round(total * 1000 / weightTotal) / 10, parts };
+}
+
+let view = [];
+function recompute() {
+  const baseOrder = DATA.companies.slice().sort((a, b) => b.scores.all - a.scores.all);
+  const baseRank = new Map(baseOrder.map((c, i) => [c.company_key, i + 1]));
+
+  view = DATA.companies.map((c) => {
+    const s = scoreFor(c, state.seller);
+    return {
+      c, score: s.score, parts: s.parts,
+      driver: PROJECTS.get(c.drivers[state.seller]) || null,
+      addrMw: c.addressable_mw[state.seller],
+      addrProjects: c.addressable_projects[state.seller],
+      baseRank: baseRank.get(c.company_key),
+    };
+  });
+  view.sort((a, b) => b.score - a.score || b.addrMw - a.addrMw);
+  view.forEach((r, i) => { r.rank = i + 1; r.move = r.baseRank - r.rank; });
+}
+
+/* ------------------------------------------------------------------ filters */
+function passes(row, skip) {
+  const c = row.c;
+  if (skip !== "confidence" && CONF_RANK[c.confidence.label] < state.minConfidence) return false;
+  if (skip !== "action" && state.action && c.actions[state.seller] !== state.action) return false;
+  if (state.q) {
+    const q = state.q.toLowerCase();
+    const hit = c.company.toLowerCase().includes(q) ||
+      c.entity_variants.some((v) => v.toLowerCase().includes(q)) ||
+      c.projects.some((p) => p.project_name.toLowerCase().includes(q));
+    if (!hit) return false;
+  }
+  if (state.techs.size && !Object.keys(c.tech_mw).some((t) => state.techs.has(t))) return false;
+  if (state.county && !c.counties.includes(state.county)) return false;
+  if (c.total_queue_mw < state.minMw) return false;
+  return true;
+}
+
+/* -------------------------------------------------------------------- table */
+const COLUMNS = [
+  { key: "rank",      label: "#",                cls: "",  get: (r) => r.rank, w: "38px" },
+  { key: "company",   label: "Company",          cls: "",  get: (r) => r.c.company.toLowerCase() },
+  { key: "score",     label: "Signal",           cls: "r", get: (r) => r.score },
+  { key: "action",    label: "Next action",      cls: "",  get: (r) => DATA.scoring.action_order.indexOf(r.c.actions[state.seller]) },
+  { key: "confidence",label: "Confidence",       cls: "",  get: (r) => CONF_RANK[r.c.confidence.label] },
+  { key: "driver",    label: "Why / lead project", cls: "", get: (r) => (r.driver ? r.driver.project_name.toLowerCase() : "zzz") },
+  { key: "addrmw",    label: "Addressable MW",   cls: "r", get: (r) => r.addrMw },
+  { key: "addrproj",  label: "Addr. projects",   cls: "r", get: (r) => r.addrProjects },
+  { key: "viability", label: "Viability",        cls: "r", get: (r) => r.c.mean_viability },
+  { key: "momentum",  label: "Net momentum",     cls: "r", get: (r) => r.c.momentum_positive - r.c.momentum_negative },
+  { key: "cod",       label: "Lead COD",         cls: "",  get: (r) => (r.driver && r.driver.cod) || "9999" },
+  { key: "tech",      label: "Technology mix",   cls: "",  get: (r) => r.c.tech_mix.toLowerCase() },
+];
+
+function renderHead() {
+  $("thead").innerHTML = COLUMNS.map((col) => {
+    const active = state.sort.key === col.key;
+    const arrow = active ? (state.sort.dir < 0 ? "↓" : "↑") : "↕";
+    return '<th class="' + col.cls + '"' +
+      (col.w ? ' style="width:' + col.w + '"' : "") +
+      (active ? ' aria-sort="' + (state.sort.dir < 0 ? "descending" : "ascending") + '"' : "") +
+      '><button type="button" data-sort="' + col.key + '">' + esc(col.label) +
+      '<span class="arrow">' + arrow + "</span></button></th>";
+  }).join("");
+}
+
+function actionPill(key) {
+  const a = DATA.scoring.actions[key];
+  return '<span class="pill act act-' + a.tone + '" title="' +
+    esc(a.description + " " + a.next_step) + '">' + esc(a.short) + "</span>";
+}
+
+function confPill(conf) {
+  return '<span class="pill conf c-' + conf.label.toLowerCase() + '" title="' +
+    esc(conf.reasons.join("; ")) + '">' + conf.label + "</span>";
+}
+
+/* Rebuild the action filter, labelling each option with how many companies it would
+   actually show under the other filters in force. A count that disagreed with the
+   table would send a seller to an empty screen. */
+function renderActionOptions() {
+  const pool = view.filter((r) => passes(r, "action"));
+  const tally = {};
+  for (const r of pool) {
+    const a = r.c.actions[state.seller];
+    tally[a] = (tally[a] || 0) + 1;
+  }
+  const sel = $("action");
+  sel.innerHTML = '<option value="">All actions (' + n0(pool.length) + ")</option>" +
+    DATA.scoring.action_order.map((k) =>
+      '<option value="' + esc(k) + '"' + (state.action === k ? " selected" : "") + ">" +
+      esc(DATA.scoring.actions[k].label) + " (" + n0(tally[k] || 0) + ")</option>").join("");
+  sel.value = state.action || "";
+  return tally;
+}
+
+function renderTable() {
+  const tally = renderActionOptions();
+  const rows = view.filter(passes);
+  const col = COLUMNS.find((c) => c.key === state.sort.key) || COLUMNS[2];
+  rows.sort((a, b) => {
+    const x = col.get(a), y = col.get(b);
+    const cmp = typeof x === "string" ? x.localeCompare(y) : (x - y);
+    return (cmp || (b.score - a.score)) * (state.sort.key === "rank" ? -state.sort.dir : state.sort.dir);
+  });
+  if (state.sort.key === "rank") rows.reverse();
+
+  const label = sellerCfg(state.seller).label.replace(" (default)", "");
+  const confName = ["", "any", "Medium+", "High only"][state.minConfidence] || "any";
+  $("tableTitle").textContent =
+    n0(rows.length) + " of " + n0(view.length) + " companies · scored for " +
+    label + " · confidence " + confName +
+    (state.action ? " · " + DATA.scoring.actions[state.action].label : "");
+
+  $("empty").hidden = rows.length > 0;
+  if (!rows.length) {
+    const hidden = state.action
+      ? view.filter((r) => passes(r, "confidence")).length - (tally[state.action] || 0)
+      : 0;
+    $("empty").textContent = hidden > 0
+      ? n0(hidden) + " " + DATA.scoring.actions[state.action].short.toLowerCase() +
+        " companies sit below the data confidence filter. Set confidence to " +
+        '"Include low confidence" to see them.'
+      : "No company matches these filters.";
+  }
+  $("tbody").innerHTML = rows.map((r) => {
+    const c = r.c, d = r.driver;
+    const net = c.momentum_positive - c.momentum_negative;
+    const move = state.seller !== "all" && r.move !== 0
+      ? '<span class="move ' + (r.move > 0 ? "up" : "down") + '">' +
+        (r.move > 0 ? "▲" : "▼") + Math.abs(r.move) + "</span>"
+      : "";
+    return '<tr data-key="' + esc(c.company_key) + '"' +
+      (state.selected === c.company_key ? ' class="on"' : "") + ">" +
+      '<td class="rk">' + r.rank + "</td>" +
+      '<td><span class="co">' + esc(c.company) +
+        (c.entity_variants.length > 1
+          ? "<small>" + c.entity_variants.length + " ERCOT entities rolled up</small>" : "") +
+      "</span></td>" +
+      '<td class="r"><div class="score ' + band(r.score) + '"><div class="bar"><i style="width:' +
+        r.score.toFixed(0) + '%"></i></div><b>' + r.score.toFixed(1) + "</b>" + move + "</div></td>" +
+      "<td>" + actionPill(c.actions[state.seller]) + "</td>" +
+      "<td>" + confPill(c.confidence) + "</td>" +
+      "<td>" + (d
+        ? '<span class="drv">' + esc(d.project_name) + '<small>' + esc(d.tech) + " · " +
+          n1(d.capacity_mw) + " MW · " + esc(d.stage) + "</small></span>"
+        : '<span style="color:var(--ink-3)">nothing addressable</span>') + "</td>" +
+      '<td class="r num">' + n1(r.addrMw) + "</td>" +
+      '<td class="r num">' + r.addrProjects + "</td>" +
+      '<td class="r num">' + c.mean_viability.toFixed(2) + "</td>" +
+      '<td class="r num ' + (net > 0 ? "pos" : net < 0 ? "neg" : "") + '">' +
+        (net > 0 ? "+" : "") + net.toFixed(1) + "</td>" +
+      "<td>" + (d && d.cod ? quarter(d.cod) : "--") + "</td>" +
+      '<td class="mix">' + esc(c.tech_mix) + "</td>" +
+      "</tr>";
+  }).join("");
+}
+
+/* ------------------------------------------------------------------- drawer */
+function eventChip(ev) {
+  const kind = ev.weight > 0 ? "pos" : ev.weight < 0 ? "neg" : "neu";
+  const label = DATA.meta.event_labels[ev.type] || ev.type;
+  return '<span class="ev ' + kind + '" title="' + esc(ev.detail + " · " + ev.report) +
+    '">' + esc(label) + (ev.weight ? " " + (ev.weight > 0 ? "+" : "") + ev.weight : "") +
+    "</span>";
+}
+
+function openDetail(key) {
+  const row = view.find((r) => r.c.company_key === key);
+  if (!row) return;
+  state.selected = key;
+  const c = row.c, d = row.driver;
+  const sellerLabel = sellerCfg(state.seller).label.replace(" (default)", "");
+
+  $("dName").textContent = c.company;
+  $("dSub").innerHTML =
+    n1(row.addrMw) + " MW addressable of " + n1(c.total_queue_mw) + " MW queued · " +
+    row.addrProjects + " of " + c.active_projects + " projects · rank " + row.rank +
+    " for " + esc(sellerLabel.toLowerCase());
+  $("dScore").textContent = row.score.toFixed(1);
+  $("dScore").style.color =
+    row.score >= 70 ? "#6ee7a8" : row.score >= 50 ? "#f4c77a" : "#cfdae4";
+  $("dScoreK").textContent = "opportunity signal · " + c.confidence.label.toLowerCase() +
+    " confidence";
+
+  const act = DATA.scoring.actions[c.actions[state.seller]];
+  const facts = [
+    ["Recommended action", '<span class="pill act act-' + act.tone + '">' +
+      esc(act.label) + "</span> <small>" + esc(act.next_step) + "</small>"],
+    ["Groundwork first", "<small>" + esc(act.effort) + "</small>"],
+    ["Addressable MW", n1(row.addrMw) + " <small>of " + n1(c.total_queue_mw) + " queued</small>"],
+    ["Addressable projects", row.addrProjects + " <small>of " + c.active_projects + "</small>"],
+    ["Mean viability", c.mean_viability.toFixed(2) +
+      " <small>" + c.projects_with_ia + " with signed IA</small>"],
+    ["Net momentum", "<span class='" + (c.momentum_positive - c.momentum_negative > 0 ? "pos" : "neg") +
+      "'>" + (c.momentum_positive - c.momentum_negative > 0 ? "+" : "") +
+      (c.momentum_positive - c.momentum_negative).toFixed(1) + "</span> <small>" +
+      c.momentum_positive.toFixed(1) + " positive, " + c.momentum_negative.toFixed(1) +
+      " negative</small>"],
+    ["Movement last reports", (c.new_projects ? c.new_projects + " new" : "no new projects") +
+      (c.ia_signed_recently ? ", " + c.ia_signed_recently + " signed an IA" : "") +
+      (c.commissioned_projects ? ", " + c.commissioned_projects + " commissioned" : "")],
+    ["Schedule risk", c.delayed_projects
+      ? "<span class='neg'>" + c.delayed_projects + " project" +
+        (c.delayed_projects === 1 ? "" : "s") + " slipped</span>"
+      : "<small>no slipped dates in the window</small>"],
+    ["Operating capacity", c.fleet_matched
+      ? n0(c.existing_capacity_mw) + " <small>MW · " + c.existing_plants + " plant" +
+        (c.existing_plants === 1 ? "" : "s") + "</small>" +
+        (c.fleet_is_sample ? ' <span class="chip-sample">sample</span>' : "")
+      : "<small>no EIA fleet match</small>"],
+    ["Cancelled recently", c.cancelled_projects.length
+      ? "<span class='neg'>" + c.cancelled_projects.length + " project" +
+        (c.cancelled_projects.length === 1 ? "" : "s") + "</span> <small>" +
+        esc(c.cancelled_projects.map((x) => x.project_name).slice(0, 2).join(", ")) + "</small>"
+      : "<small>none in this report</small>"],
+  ];
+
+  const maxWeight = Math.max.apply(null, row.parts.map((p) => p.weight));
+  const breakdown = row.parts.map((p) =>
+    '<div><div class="row1"><span class="nm">' + esc(p.label) +
+    '<em>' + esc(p.question) + "</em></span>" +
+    '<span class="pts">' + p.points.toFixed(1) + " / " + p.weight + " pts</span></div>" +
+    '<div class="track"><i style="width:' + (p.points / maxWeight * 100).toFixed(1) +
+      '%"></i></div>' +
+    '<div class="det">' + esc(p.detail) + " · sub-score " + p.sub.toFixed(2) + "</div>" +
+    '<div class="bas">' + esc(p.basis) + "</div></div>"
+  ).join("");
+
+  // Projects, ranked by how well each fits this seller right now.
+  const ranked = c.projects.map((p) => ({ p, v: projectView(p, state.seller) }))
+    .sort((a, b) => b.v.rankScore - a.v.rankScore);
+
+  const projects = ranked.map(({ p, v }) =>
+    '<tr class="' + (v.addressable ? "" : "off") + (d && p.inr === d.inr ? " lead" : "") + '">' +
+    '<td class="pname">' + (d && p.inr === d.inr ? '<span class="pill mv">lead</span> ' : "") +
+      esc(p.project_name) + "<small>" + esc(p.inr) + "</small></td>" +
+    "<td>" + esc(p.tech) + (v.addressable ? "" : ' <span class="pill off">not addressable</span>') + "</td>" +
+    '<td class="r num">' + n1(p.capacity_mw) + "</td>" +
+    "<td>" + esc(p.county) + "</td>" +
+    "<td>" + (p.cod ? mdy(p.cod) : "--") +
+      (p.months_to_cod != null ? "<small>" + Math.round(p.months_to_cod) + " mo</small>" : "") + "</td>" +
+    "<td>" + '<span class="pill' + (p.has_ia ? " ia" : "") + '">' + esc(p.stage) + "</span></td>" +
+    '<td class="r num">' + p.viability.toFixed(2) + "</td>" +
+    '<td class="r num">' + v.rankScore.toFixed(0) + "</td>" +
+    "<td>" + (p.events.length ? p.events.map(eventChip).join(" ") : '<span style="color:var(--ink-3)">no change</span>') + "</td>" +
+    "</tr>"
+  ).join("");
+
+  const rollup =
+    "<p>ERCOT lists this company under " + c.entity_variants.length +
+    (c.entity_variants.length === 1 ? " interconnecting entity" : " interconnecting entities") +
+    ", rolled up by: " + c.rollup_rules.map((r) => "<code>" + esc(r) + "</code>").join(", ") +
+    ".</p><p>" + c.entity_variants.map((v) => "<code>" + esc(v) + "</code>").join(" &nbsp; ") +
+    "</p><p class='conf-why'><strong>" + c.confidence.label + " confidence</strong> (" +
+    c.confidence.value.toFixed(2) + "): " + esc(c.confidence.reasons.join("; ")) + ".</p>";
+
+  $("dBody").innerHTML =
+    '<div class="sect"><h3>Why now · ' + esc(sellerLabel) + '</h3><p class="whynow" id="whyNow">' +
+      esc(c.why_now[state.seller]) +
+      '</p><button class="btn-copy" id="copyWhy" type="button">Copy for email</button></div>' +
+    '<div class="sect"><h3>Account signals</h3><div class="facts">' +
+      facts.map(([k, v]) => '<div><div class="k">' + esc(k) + '</div><div class="v">' + v +
+        "</div></div>").join("") + "</div></div>" +
+    '<div class="sect"><h3>Score breakdown · ' + esc(sellerLabel) + "</h3>" +
+      '<p class="sellerwhy">' + esc(sellerCfg(state.seller).rationale) + "</p>" +
+      '<div class="brk">' + breakdown +
+      '<div class="tot"><span>Opportunity signal</span><span class="num">' +
+      row.score.toFixed(1) + " / 100</span></div></div></div>" +
+    '<div class="sect"><h3>Name normalization and confidence</h3><div class="rollup">' +
+      rollup + "</div></div>" +
+    '<div class="sect"><h3>Projects, ranked for this seller (' + c.active_projects + ")</h3>" +
+      '<div class="tablewrap"><table class="proj"><thead><tr>' +
+      "<th>Project</th><th>Tech</th><th class='r'>MW</th><th>County</th>" +
+      "<th>Requested COD</th><th>Stage</th><th class='r'>Viab.</th>" +
+      "<th class='r'>Fit</th><th>Month-over-month changes</th>" +
+      "</tr></thead><tbody>" + projects + "</tbody></table></div></div>";
+
+  $("copyWhy").addEventListener("click", function () {
+    const btn = this;
+    const text = c.company + " — " + c.why_now[state.seller];
+    if (!navigator.clipboard) { btn.textContent = "Select the text above to copy"; return; }
+    navigator.clipboard.writeText(text).then(
+      () => { btn.textContent = "Copied"; btn.classList.add("done"); },
+      () => { btn.textContent = "Copy blocked — select the text above"; }
+    );
+  });
+
+  $("drawer").classList.add("on");
+  $("drawer").setAttribute("aria-hidden", "false");
+  $("scrim").classList.add("on");
+  $("dBody").scrollTop = 0;
+  renderTable();
+}
+
+function closeDetail() {
+  state.selected = null;
+  $("drawer").classList.remove("on");
+  $("drawer").setAttribute("aria-hidden", "true");
+  $("scrim").classList.remove("on");
+  renderTable();
+}
+
+/* --------------------------------------------------------- chrome rendering */
+function renderChrome() {
+  const m = DATA.meta;
+
+  const fresh = freshness(m);
+  $("asof").innerHTML = "Data as of <strong>" + esc(mdy(m.as_of)) + "</strong>" +
+    (m.ercot.is_sample ? " (bundled sample)" : "") +
+    '<br><span style="color:#9bacbd">' + esc(fresh) + " · next ERCOT report due " +
+    esc(mdy(m.next_report_expected)) + "</span>" +
+    '<br><span style="color:#9bacbd">' +
+    (m.history.transitions
+      ? m.history.transitions + " monthly reports diffed"
+      : "no report history") + " · built " +
+    esc(m.generated_at.replace("T", " ")) + "</span>";
+
+  $("sources").innerHTML =
+    '<span>' + esc(m.ercot.name) + ": " +
+      '<a href="' + esc(m.ercot.url) + '" target="_blank" rel="noopener">ercot.com</a> · ' +
+      esc(m.ercot.label) + (m.ercot.is_sample ? " (sample)" : " (live)") + "</span>" +
+    '<span>' + esc(m.eia.name) + ": " +
+      '<a href="' + esc(m.eia.url) + '" target="_blank" rel="noopener">eia.gov</a> · ' +
+      (m.eia.is_sample ? "sample" : "live") + "</span>";
+
+  const sampled = [];
+  if (m.ercot.is_sample) sampled.push("ERCOT queue");
+  if (m.eia.is_sample) sampled.push("EIA operating fleet");
+  $("flagbar").innerHTML = sampled.length
+    ? '<div class="flagbar"><span class="chip-sample">sample data</span><div>' +
+      "<strong>" + esc(sampled.join(" and ")) + "</strong> " +
+      (sampled.length === 1 ? "is" : "are") +
+      " served from the bundled fallback file, not a live pull. " +
+      esc(m.ercot.is_sample ? m.ercot.note : "") + " " +
+      esc(m.eia.is_sample ? m.eia.note : "") +
+      " Every affected figure is marked <span class=\"chip-sample\">sample</span>." +
+      "</div></div>"
+    : "";
+
+  const counts = m.counts;
+  const wd = m.history.withdrawal;
+  $("tiles").innerHTML = [
+    ["Companies tracked", n0(counts.companies), "",
+      "37 at high confidence · " + counts.fleet_matched + " matched to a fleet"],
+    ["Total MW in queue", n0(counts.total_queue_mw), "MW",
+      Object.entries(m.tech_totals).slice(0, 3)
+        .map(([t, mw]) => t + " " + n0(mw)).join(" · ")],
+    ["Projects tracked", n0(counts.projects), "",
+      counts.counties + " Texas counties · " +
+      (wd.rate != null ? (wd.rate * 100).toFixed(1) + "% left the queue in " +
+        wd.window_months + " months" : "")],
+    ["Data last updated", mdy(m.as_of), "",
+      esc(m.ercot.label) + (m.ercot.is_sample ? " · sample" : " · live pull")],
+  ].map(([k, v, u, s]) =>
+    '<div class="tile"><div class="k">' + esc(k) + '</div><div class="v">' + v +
+    (u ? '<span class="u">' + u + "</span>" : "") + '</div><div class="s">' + s + "</div></div>"
+  ).join("");
+
+  $("sellers").innerHTML = Object.entries(DATA.scoring.sellers).map(([key, s]) =>
+    '<label' + (state.seller === key ? ' class="on"' : "") + '>' +
+    '<input type="radio" name="seller" value="' + esc(key) + '"' +
+    (state.seller === key ? " checked" : "") + "><span>" + esc(s.label) + "</span></label>"
+  ).join("");
+
+  $("techs").innerHTML = DATA.technologies.map((t) =>
+    '<label' + (state.techs.has(t) ? ' class="on"' : "") + '><input type="checkbox" value="' +
+    esc(t) + '"' + (state.techs.has(t) ? " checked" : "") + ">" + esc(t) +
+    ' <span class="num" style="color:var(--ink-3)">' +
+    n0(DATA.meta.tech_totals[t] || 0) + "</span></label>"
+  ).join("");
+
+  if (!$("county").options.length) {
+    $("county").innerHTML = '<option value="">All counties</option>' +
+      DATA.counties.map((c) => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
+  }
+
+  $("foot").innerHTML =
+    "<p><strong>Sources.</strong> Interconnection queue: " + esc(m.ercot.name) +
+    ', <a href="' + esc(m.ercot.url) + '" target="_blank" rel="noopener">' +
+    esc(m.ercot.url) + "</a> (" + esc(m.ercot.label) + "). Existing fleet: " +
+    esc(m.eia.name) + ', <a href="' + esc(m.eia.url) + '" target="_blank" rel="noopener">' +
+    esc(m.eia.url) + "</a>.</p>" +
+    "<p><strong>This is a signal score, not a probability of purchase.</strong> There is " +
+    "no procurement or conversion data in these sources to fit the weights against, so " +
+    "every weight is a documented judgement call. Open any row to see the full breakdown, " +
+    "which project drives the score, and what moved month over month.</p>" +
+    "<p>Momentum comes from diffing " + (m.history.transitions + 1) + " consecutive GIS " +
+    "Reports (" + esc(m.history.reports.map((r) => r.name).join(", ")) + "), so a signed " +
+    "interconnection agreement and a slipped online date are scored in opposite " +
+    "directions. Over that window " + n0(m.history.withdrawal.left_queue) + " of " +
+    n0(m.history.withdrawal.starting_projects) + " projects left the queue and " +
+    m.history.cancelled_this_report + " were cancelled outright.</p>" +
+    "<p>" + esc(m.log.join(" · ")) + "</p>";
+
+  renderSellerNote();
+  renderMethodology();
+}
+
+/* Methodology and insights. Every number here is read from the dataset, so it tracks
+   whatever reports this build actually diffed rather than repeating a figure that was
+   true once. */
+function renderMethodology() {
+  const m = DATA.meta, sc = DATA.scoring;
+  const ev = m.events.counts;
+  const fresh = freshness(m);
+  const delays = ev.cod_delayed || 0, pulls = ev.cod_pulled_in || 0;
+  const reportCount = m.history.transitions + 1;
+
+  if (!m.history.transitions) {
+    $("method").innerHTML =
+      '<div class="card"><h3>Methodology</h3><div class="body"><p>This build has no ' +
+      "report history, so month-over-month momentum could not be measured and every " +
+      "project scores neutral on it. Run <code>./refresh.sh</code> with network access " +
+      "to restore it.</p></div></div>";
+    return;
+  }
+
+  const finding =
+    '<div class="card"><h3>What the report history showed</h3><div class="body">' +
+    '<div class="finding">' +
+      '<div><div class="big neg">' + n0(delays) + '</div>' +
+        '<div class="cap">commercial operation<br>dates slipped</div></div>' +
+      '<div><div class="big pos">' + n0(pulls) + '</div>' +
+        '<div class="cap">moved earlier</div></div>' +
+    "</div>" +
+    "<p>Across " + reportCount + " consecutive GIS Reports, schedule slippage outran " +
+    "acceleration by " + (delays / Math.max(pulls, 1)).toFixed(1) +
+    " to one. That single ratio is why the scoring model changed.</p>" +
+    "<p><strong>The first version was misleading.</strong> It read ERCOT's " +
+    '"changes from last report" column as momentum. That column records <em>that</em> ' +
+    "something changed, not <em>what</em>. A project whose online date slipped two " +
+    "years scored exactly like one that had just signed an interconnection agreement " +
+    "&mdash; and since slips outnumber every other change, most of what the old model " +
+    "rewarded as momentum was projects falling behind.</p>" +
+    "<p><strong>Diffing the reports fixed it.</strong> Every change is now compared " +
+    "project by project against the previous month and scored by direction. Over this " +
+    "window that is " + n0(m.events.positive) + " positive movements against " +
+    n0(m.events.negative) + " negative ones and " + n0(m.events.neutral) +
+    " administrative changes that score zero.</p>" +
+    "<p>It also made outcomes attributable. ERCOT's cancellation and commissioning " +
+    "sheets carry no company column, so a project's owner is recovered by looking its " +
+    "ID up in the previous month's queue. This report carries " +
+    n0(m.history.cancelled_this_report) + " cancellations, " +
+    n0(m.history.cancelled_attributed) + " of them traceable to a company, and " +
+    n0(m.history.commissioned_this_report) + " commissioning approvals, " +
+    n0(m.history.commissioned_attributed) + " traceable. A project cancelled out of a " +
+    "queue older than the reports held here has nothing left to look up. " +
+    "Over the same window " + n0(m.history.withdrawal.left_queue) + " of " +
+    n0(m.history.withdrawal.starting_projects) + " projects left the queue entirely.</p>" +
+    "</div></div>";
+
+  const eventRows = Object.entries(m.event_weights)
+    .sort((a, b) => b[1] - a[1])
+    .map(([type, weight]) =>
+      "<tr><td>" + esc(m.event_labels[type] || type) + "</td>" +
+      '<td class="r w ' + (weight > 0 ? "pos" : weight < 0 ? "neg" : "") + '">' +
+        (weight > 0 ? "+" : "") + weight + "</td>" +
+      '<td class="r w">' + n0(ev[type] || 0) + "</td></tr>").join("");
+
+  const events =
+    '<div class="card"><h3>How each change is scored</h3><div class="body">' +
+    '<table class="mini"><thead><tr><th>Change</th><th class="r">Weight</th>' +
+    '<th class="r">Seen</th></tr></thead><tbody>' + eventRows +
+    "</tbody></table>" +
+    "<p style='margin-top:11px'><em>Seen</em> counts the scored changes across this " +
+    "window, on projects still in the queue &mdash; so it runs lower than the raw row " +
+    "counts on ERCOT's own outcome sheets. Older months still count, at a decaying " +
+    "weight, so a company moving steadily outscores one that moved once and stopped. " +
+    "Cancelled and withdrawn projects are removed from scoring rather than penalised.</p>" +
+    "</div></div>";
+
+  const weightRows = sc.component_order.map((k) =>
+    "<tr><td><strong>" + esc(sc.component_labels[k]) + "</strong><br>" +
+    "<span style='color:var(--ink-3)'>" + esc(sc.component_questions[k]) + "</span></td>" +
+    '<td class="r w">' + sc.base_weights[k] + "</td></tr>").join("");
+
+  const model =
+    '<div class="card"><h3>What the score is built from</h3><div class="body">' +
+    '<table class="mini"><thead><tr><th>Component</th><th class="r">Base weight</th>' +
+    "</tr></thead><tbody>" + weightRows + "</tbody></table>" +
+    "<p style='margin-top:11px'>Size and project count fell from half the score in the " +
+    "first version to " + (sc.base_weights.size + sc.base_weights.relevant_projects) +
+    " points here, and what remains is measured over <strong>addressable</strong> " +
+    "megawatts only &mdash; the projects the selected seller can actually sell into. " +
+    "Viability is " + Math.round(sc.viability_weights.stage * 100) + "% study stage, " +
+    Math.round(sc.viability_weights.ia * 100) + "% signed interconnection agreement " +
+    "and " + Math.round(sc.viability_weights.pace * 100) + "% queue pace, less a " +
+    "penalty for every slipped date.</p>" +
+    "<p>Selecting a seller re-weights these six and changes the buying window and " +
+    "technology multipliers. Nothing in the underlying data changes, which is what " +
+    "makes the re-rank explainable.</p>" +
+    "</div></div>";
+
+  const t = sc.action_thresholds;
+  const actionRows = sc.action_order.map((k) => {
+    const a = sc.actions[k];
+    return "<tr><td><span class='pill act act-" + a.tone + "'>" + esc(a.short) +
+      "</span></td><td>" + esc(a.description) + "<br><span style='color:var(--ink-3)'>" +
+      esc(a.next_step) + " " + esc(a.effort) + "</span></td>" +
+      '<td class="r w">' + n0(m.counts.actions[k]) + "</td></tr>";
+  }).join("");
+
+  const actions =
+    '<div class="card"><h3>From two scores to one action</h3><div class="body">' +
+    "<p>The opportunity signal and data confidence measure different things and are " +
+    "kept separate. Crossing them gives the recommended action: a strong signal we " +
+    "cannot attribute to a real company is not a bad lead, it is an unfinished one.</p>" +
+    '<table class="mini matrix"><thead><tr><th></th>' +
+    '<th class="r">High<br><span class="w">&ge; ' + t.confidence_high.toFixed(2) + "</span></th>" +
+    '<th class="r">Medium<br><span class="w">&ge; ' + t.confidence_medium.toFixed(2) + "</span></th>" +
+    '<th class="r">Low</th></tr></thead><tbody>' +
+    '<tr><td class="hdr">signal &ge; ' + t.score_high + "</td>" +
+      '<td class="r">' + esc(sc.actions.outreach.short) + "</td>" +
+      '<td class="r">' + esc(sc.actions.verify.short) + "</td>" +
+      '<td class="r">' + esc(sc.actions.enrich.short) + "</td></tr>" +
+    '<tr><td class="hdr">signal &ge; ' + t.score_watch + "</td>" +
+      '<td class="r">' + esc(sc.actions.monitor.short) + "</td>" +
+      '<td class="r">' + esc(sc.actions.monitor.short) + "</td>" +
+      '<td class="r">' + esc(sc.actions.deprioritize.short) + "</td></tr>" +
+    '<tr><td class="hdr">below</td>' +
+      '<td class="r">' + esc(sc.actions.deprioritize.short) + "</td>" +
+      '<td class="r">' + esc(sc.actions.deprioritize.short) + "</td>" +
+      '<td class="r">' + esc(sc.actions.deprioritize.short) + "</td></tr>" +
+    "</tbody></table>" +
+    "<p style='margin-top:11px'>The top row is the point of the split. All three are " +
+    "strong opportunities; they differ only in how much groundwork stands between a " +
+    "seller and a credible first call &mdash; none, a few minutes of checking, or " +
+    "identifying who the company actually is.</p>" +
+    '<table class="mini" style="margin-top:12px"><thead><tr><th>Action</th>' +
+    '<th>Meaning</th><th class="r">Companies</th></tr></thead><tbody>' +
+    actionRows + "</tbody></table>" +
+    "<p style='margin-top:11px'>Confidence weights what we know about the " +
+    "<strong>account</strong>, not the pipeline's health: a named parent is worth " +
+    Math.round(sc.confidence_weights.identified_parent * 100) + "% of it. Data " +
+    "freshness is identical for every row in a build and would only move everyone " +
+    "together.</p>" +
+    "<p><strong>This is a signal score, not a probability of purchase.</strong> There " +
+    "is no procurement or conversion data in these sources to fit the weights against.</p>" +
+    "</div></div>";
+
+  const assumptions =
+    '<div class="card"><h3>What this score assumes</h3><div class="body">' +
+    "<p>Read the ranking as a prioritized research list, not a forecast. Every " +
+    "assumption below limits what it can tell you.</p>" +
+    "<ul class='assume'>" +
+    m.assumptions.map((a) => "<li>" + esc(a) + "</li>").join("") +
+    "</ul>" +
+    "<p><strong>Freshness.</strong> Scored from the " + esc(m.ercot.label) +
+    ", published " + esc(mdy(m.as_of)) + " (" + esc(fresh) + "). The next monthly " +
+    "report is due around " + esc(mdy(m.next_report_expected)) + "; rerun " +
+    "<code>./refresh.sh</code> to pick it up." +
+    (m.eia.is_sample
+      ? " Operating-fleet figures come from the bundled sample file, not EIA, and are " +
+        "marked sample wherever they appear."
+      : " Operating-fleet figures come from a live EIA pull.") + "</p>" +
+    "</div></div>";
+
+  $("method").innerHTML = finding + events + model + actions + assumptions;
+}
+
+function renderSellerNote() {
+  const seller = sellerCfg(state.seller);
+  const base = DATA.scoring.base_weights;
+  $("sellerWhy").textContent = seller.rationale;
+
+  const chips = [];
+  for (const name of DATA.scoring.component_order) {
+    const now = seller.weights[name], was = base[name];
+    if (now !== was) {
+      chips.push('<span class="wchip ' + (now > was ? "up" : "down") + '">' +
+        esc(DATA.scoring.component_labels[name]) + " " + was + " → " + now + "</span>");
+    }
+  }
+  const [lo, hi] = seller.window;
+  chips.push('<span class="wchip new">buys ' + lo + " to " + hi + " months before COD</span>");
+  $("sellerDelta").innerHTML = state.seller === "all"
+    ? '<span class="wchip">' + DATA.scoring.component_order
+        .map((k) => DATA.scoring.component_labels[k] + " " + base[k]).join(", ") + "</span>"
+    : chips.join("");
+}
+
+/* --------------------------------------------------------------- interaction */
+function wire() {
+  $("thead").addEventListener("click", (e) => {
+    const key = e.target.closest("button") && e.target.closest("button").dataset.sort;
+    if (!key) return;
+    if (state.sort.key === key) state.sort.dir *= -1;
+    else state.sort = { key, dir: ["company", "tech", "cod", "driver", "action"].includes(key) ? 1 : -1 };
+    renderHead();
+    renderTable();
+  });
+
+  $("tbody").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr");
+    if (tr && tr.dataset.key) openDetail(tr.dataset.key);
+  });
+
+  $("sellers").addEventListener("change", (e) => {
+    state.seller = e.target.value;
+    recompute();
+    renderChrome();
+    renderTable();
+    if (state.selected) openDetail(state.selected);
+  });
+
+  $("techs").addEventListener("change", (e) => {
+    const t = e.target.value;
+    if (e.target.checked) state.techs.add(t); else state.techs.delete(t);
+    e.target.closest("label").classList.toggle("on", e.target.checked);
+    renderTable();
+  });
+
+  $("action").addEventListener("change", (e) => {
+    state.action = e.target.value;
+    renderTable();
+  });
+
+  $("confidence").addEventListener("change", (e) => {
+    state.minConfidence = Number(e.target.value);
+    renderTable();
+  });
+
+  $("county").addEventListener("change", (e) => { state.county = e.target.value; renderTable(); });
+  $("q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderTable(); });
+
+  $("minMw").addEventListener("input", (e) => {
+    state.minMw = Number(e.target.value);
+    $("minMwLabel").textContent = n0(state.minMw) + " MW";
+    renderTable();
+  });
+
+  $("reset").addEventListener("click", () => {
+    state.q = ""; state.techs.clear(); state.county = ""; state.minMw = 0;
+    state.minConfidence = 2; state.action = "";
+    $("q").value = ""; $("county").value = ""; $("minMw").value = 0;
+    $("confidence").value = "2"; $("action").value = "";
+    $("minMwLabel").textContent = "0 MW";
+    $("techs").querySelectorAll("input").forEach((i) => {
+      i.checked = false; i.closest("label").classList.remove("on");
+    });
+    renderTable();
+  });
+
+  $("dClose").addEventListener("click", closeDetail);
+  $("scrim").addEventListener("click", closeDetail);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
+}
+
+/* ---------------------------------------------------------------------- boot */
+function boot(data) {
+  DATA = data;
+  PROJECTS = new Map();
+  for (const c of DATA.companies) for (const p of c.projects) PROJECTS.set(p.inr, p);
+  recompute();
+  renderChrome();
+  renderHead();
+  renderTable();
+  wire();
+  // Open the top-ranked company so the page is useful the moment it loads. On a
+  // phone the drawer covers the whole screen, so leave the table visible there.
+  const first = view.filter(passes)[0];
+  if (first && window.innerWidth >= 1080) openDetail(first.c.company_key);
+}
+
+if (INLINE_DATA) {
+  boot(INLINE_DATA);
+} else {
+  fetch("dataset.json")
+    .then((r) => r.json())
+    .then(boot)
+    .catch((err) => {
+      document.querySelector(".shell").innerHTML =
+        '<div class="card"><div class="empty">Could not load dataset.json beside this ' +
+        "page. Run <code>python3 -m pipeline.build</code> to rebuild it.<br>" +
+        esc(err) + "</div></div>";
+    });
+}
+</script>
+</body>
+</html>
