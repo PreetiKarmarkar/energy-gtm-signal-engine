@@ -11,7 +11,7 @@
 <link rel="preload" as="fetch" href="companies.json" crossorigin="anonymous"><!--/PRELOAD-->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Besley:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* ---------------------------------------------------------------------------
    A three-screen workflow, not a database.
@@ -33,21 +33,21 @@
 :root {
   color-scheme: light;
 
-  --ink:        #2b2a22;   /* primary text                                */
-  --ink-2:      #5a5c4e;   /* secondary text                              */
-  --ink-3:      #8b8d7c;   /* labels, meta                                */
-  --paper:      #f3f0e8;   /* app background                              */
-  --surface:    #faf8f2;   /* cards, tables                               */
-  --rule:       #e3ddcd;   /* hairlines                                   */
-  --rule-2:     #d0c8b2;   /* stronger hairlines                          */
-  --accent:     #6e7d5c;   /* the one accent: primary actions, the score  */
-  --accent-dk:  #576148;
-  --accent-sft: #e6e9da;
-  --flag:       #8a5a3c;   /* sample-data warnings                        */
-  --flag-sft:   #f3e6da;
+  --ink:        #16130f;   /* primary text                                */
+  --ink-2:      #52504a;   /* secondary text                              */
+  --ink-3:      #8c897f;   /* labels, meta                                */
+  --paper:      #fafaf7;   /* app background                              */
+  --surface:    #ffffff;   /* cards, tables                               */
+  --rule:       #e6e4dd;   /* hairlines                                   */
+  --rule-2:     #d2cfc2;   /* stronger hairlines                          */
+  --accent:     #9c2b1f;   /* the one accent: primary actions, the score  */
+  --accent-dk:  #7a1f16;
+  --accent-sft: #f5e4e0;
+  --flag:       #8a6400;   /* sample-data warnings                        */
+  --flag-sft:   #f6ecd4;
 
   --shell:      1080px;
-  --radius:     10px;
+  --radius:     6px;
 }
 
 * { box-sizing: border-box; }
@@ -62,7 +62,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; margin: 0; line-height: 1.22; }
+h1, h2, h3 { font-family: "Besley", Georgia, serif; font-weight: 800; letter-spacing: -0.01em; margin: 0; line-height: 1.18; }
 
 a { color: var(--accent); }
 
@@ -103,16 +103,16 @@ header.app .inner {
   background: var(--accent-sft); border: 0; border-radius: 999px;
   padding: 3px 11px; cursor: pointer;
 }
-.seller-chip button:hover { background: #d9e0c9; }
+.seller-chip button:hover { background: #efd4ce; }
 
 /* -------------------------------------------------------------- sample flag */
 .flagbar {
-  background: var(--flag-sft); border-bottom: 1px solid #e8d3c0;
-  color: #5c3b26; font-size: 13.5px;
+  background: var(--flag-sft); border-bottom: 1px solid #e3d4a0;
+  color: #5c4600; font-size: 13.5px;
 }
 .flagbar .inner { max-width: var(--shell); margin: 0 auto; padding: 10px 28px; }
 .chip-sample {
-  display: inline-block; background: #fff; border: 1px solid #d9c0a0;
+  display: inline-block; background: #fff; border: 1px solid #d9c37a;
   color: var(--flag); font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em;
   text-transform: uppercase; padding: 1px 7px; border-radius: 4px; margin-right: 8px;
 }
@@ -136,7 +136,7 @@ header.app .inner {
   transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
 }
 .card-sell:hover, .card-sell:focus-visible {
-  border-color: var(--accent); box-shadow: 0 6px 20px rgba(110, 125, 92, 0.18);
+  border-color: var(--accent); box-shadow: 0 6px 20px rgba(156, 43, 31, 0.16);
   transform: translateY(-1px); outline: none;
 }
 .card-sell .t {
@@ -195,7 +195,7 @@ header.app .inner {
   padding: 7px 10px; background: var(--surface); min-width: 160px;
 }
 .field input { min-width: 120px; }
-.field select:disabled { color: var(--ink-3); background: #fafbfc; }
+.field select:disabled { color: var(--ink-3); background: #f5f3ee; }
 .field select:focus, .field input:focus {
   outline: 2px solid var(--accent-sft); border-color: var(--accent);
 }
@@ -217,7 +217,7 @@ header.app .inner {
   vertical-align: top;
 }
 .accounts tbody td:last-child { padding-right: 0; text-align: right; }
-.accounts tbody tr:hover { background: #fbfcfd; }
+.accounts tbody tr:hover { background: #f5f3ee; }
 
 .co-name {
   font-family: Archivo, sans-serif; font-weight: 600; font-size: 16.5px;
@@ -252,7 +252,7 @@ header.app .inner {
 }
 .seller-chip .chip-prod {
   margin-left: 7px; padding: 2px 9px; border-radius: 999px;
-  background: #d9e0c9; color: var(--accent); font-size: 12px; font-weight: 600;
+  background: #efd4ce; color: var(--accent); font-size: 12px; font-weight: 600;
 }
 .size { font-size: 15px; font-weight: 600; }
 .size .cls {
@@ -317,7 +317,7 @@ section.block > h2 {
 }
 .cls-op   { background: var(--accent-sft); color: var(--accent-dk); }
 /* Planned sits between the two: the project is real and dated, but not yet built. */
-.cls-plan { background: #f1ecd9; color: #7a6a35; }
+.cls-plan { background: #eef0f0; color: #51575c; }
 .cls-dev  { background: #f1f3f5; color: var(--ink-2); }
 .proj tr.off td { opacity: 0.55; }
 
@@ -400,7 +400,7 @@ section.block > h2 {
 .alltable td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--rule); }
 .alltable td.r { text-align: right; padding-right: 0; }
 .alltable tbody tr { cursor: pointer; }
-.alltable tbody tr:hover { background: #fbfcfd; }
+.alltable tbody tr:hover { background: #f5f3ee; }
 .alltable .nm { font-weight: 500; }
 .pill {
   display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 999px;
