@@ -54,7 +54,8 @@ conversion, win rate or revenue impact.
 | **Current build** | ERCOT GIS Report, November 2026 — pulled live |
 | **Coverage** | 1,697 active projects · 450,045 MW · 192 Texas counties · 1,232 companies |
 | **History** | 4 consecutive monthly reports diffed |
-| **Stack** | Python 3.9 standard library + `openpyxl`; single-file HTML dashboard, no framework |
+| **Stack** | Python 3.9 standard library + `openpyxl`; single-file HTML app, no framework |
+| **Interface** | A three-screen workflow: what you sell → your top 20 accounts → one company |
 | **Tests** | 10 build-time invariant checks, plus page-vs-pipeline arithmetic verification |
 
 ---
@@ -109,22 +110,69 @@ The seller filter is the core interaction. Selecting *storage hardware* versus
 the technology multipliers, and re-ranks the full list — because those two sellers are
 genuinely looking for different companies at different moments.
 
-## 3. The dashboard
+## 3. The interface: three screens
 
-![Ranked account list with recommended actions](docs/01-dashboard.png)
-*Ranked companies with the opportunity signal, recommended next action, data
-confidence, and the lead project that drives each score.*
+The dashboard is a workflow, not a database. An earlier version put every company and
+every column on one screen, which meant a new user had to decide what to look at before
+they could do anything. It read as a query tool for someone who already knew the
+dataset. The product is now **one question per screen**.
 
-![Account detail panel](docs/02-detail.png)
-*Per-account detail: the pasteable "why now" line, the full score breakdown with each
-component's question and weight, name-rollup provenance, and every project ranked for
-the selected seller with month-over-month changes.*
+### Screen 1 — what do you sell?
 
-![Methodology and insights](docs/03-methodology.png)
-*The methodology section, rendered from the dataset itself rather than written into the
-page — so the figures track whatever reports the build actually diffed.*
+![Choosing what you sell](docs/01-what-you-sell.png)
 
-## 4. Key finding
+Nothing but the question and five cards. Nothing downstream means anything until it is
+answered: "best account" is not a property of a company, it is a property of a company
+*and* a product. Making it the first and only decision on screen 1 removes the setup
+step that the old filter rail buried in a sidebar. The choice is remembered, and
+changes from a small control in the header on every later screen.
+
+### Screen 2 — your top 20 accounts
+
+![The top twenty accounts](docs/02-top-accounts.png)
+
+Twenty rows, four columns: who, how big in plain language, why now in one sentence, and
+one button. Twenty is a week of calling, not a dataset to browse — a list that ends is
+a list that gets worked. Technology, county and minimum-MW filters sit in a bar that is
+collapsed by default, and they apply *before* the top twenty is taken, so narrowing to
+one county returns the best twenty in that county rather than whatever survives from a
+fixed list.
+
+Confidence scores, lead codes, net momentum, viability, addressable MW, technology mix
+and the five-way action taxonomy are all gone from this screen. None of them are gone
+from the product: they are on screen 3, under "How we scored this company", where a
+seller has a reason to read them. A quiet "See all companies" link opens the full
+sortable dataset for anyone who wants it, and is deliberately not the default.
+
+### Screen 3 — one company
+
+![One company](docs/03-company.png)
+
+One scrolling page, three sections, no tabs and no nested panels: **what they're
+building** (their projects, soonest online date first), **why they need what you sell**
+(two or three sentences tying those specific projects to the selected product), and
+**what to say** (a copyable opening message with one ask, plus the job titles that
+usually own the purchase).
+
+![How we scored this company](docs/04-how-we-scored.png)
+
+At the bottom, one expandable item holds the full score breakdown: every weighted
+component, its sub-score, the evidence behind it and the rule that produced it. This is
+where the columns removed from screen 2 live. The model stayed inspectable; it stopped
+being the first thing a seller has to read.
+
+**What is generated where.** Every sentence on screens 2 and 3 — the plain-language
+size, the one-line "why now", the needs paragraph and the draft message — is written by
+the pipeline (`pipeline/outreach.py`) and shipped in the dataset. The page renders
+strings and never assembles them, so there is exactly one auditable place where the
+product makes a claim about an account, and the copy cannot drift from the model: the
+buying-window sentence, for instance, counts projects using the same bounds and ramp
+that `scoring.BUYING_WINDOWS` uses to score them.
+
+The redesign changed no ingestion, normalization or scoring code. Weights, windows,
+multipliers and thresholds are untouched; the same dataset drives both.
+
+## 4. Key finding## 4. Key finding
 
 Diffing four consecutive ERCOT reports produced the result that reshaped the model:
 
@@ -382,10 +430,14 @@ breakdown always sums to the score printed above it.
 | 10 | Every company has a complete why-now line; nothing addressable never claims an opportunity |
 
 **3. Rendered-page checks.** The dashboard is rendered headlessly and exercised —
-sorting, seller switching, filters, the detail drawer — to confirm no console errors and
-that the interactions produce the expected re-ranking. This caught two real defects: an
-inlined dataset concatenating with its `null` placeholder (invalid JavaScript, blank
-page), and a hardcoded count in a summary tile.
+sorting, seller switching, filters, the company screen — to confirm no console errors and
+that the interactions produce the expected re-ranking. Every defect listed here was
+found this way, not by reading the code: an inlined dataset concatenating with its
+`null` placeholder (invalid JavaScript, blank page); a hardcoded count in a summary
+tile; a modal scrim that swallowed every row click; filter counts that advertised more
+rows than selecting them produced; and, in the three-screen rebuild, a project table
+whose right-aligned MW column ran into the county beside it and a filter whose change
+handler rewrote the DOM mid-blur.
 
 ```
 Self-test: All 6 seller profiles weight to exactly 100.
@@ -485,12 +537,15 @@ pipeline/
   profiles.py           project enrichment, company rollup, EIA join, "why now"
   scoring.py            weights, viability, buying windows, seller profiles,
                         confidence, action framework  ← single source of truth
+  outreach.py           seller-facing copy: plain-language size, the needs
+                        paragraph, the draft message, buyer job titles
   build.py              orchestration, dataset.json, index.html, math verification
   selftest.py           build-time invariant checks on the finished dataset
   make_eia_sample.py    regenerates the illustrative EIA fallback
 data/sample/            bundled fallbacks (ERCOT: real snapshot · EIA: illustrative)
 docs/                   dashboard screenshots used in this README
-app/template.html       the dashboard, with a marker where the dataset is spliced in
+app/template.html       the three-screen app, with a marker where the dataset
+                        is spliced in
 refresh.sh              pull the latest reports and rebuild
 serve.py                static server for the split build
 ```

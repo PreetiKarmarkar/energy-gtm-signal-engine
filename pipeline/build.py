@@ -30,6 +30,7 @@ import sys
 from . import history as history_mod
 from . import selftest
 from . import profiles as profiles_mod
+from . import outreach
 from . import scoring
 from .sources import eia_860, ercot_queue
 
@@ -134,8 +135,28 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
         row["addressable_mw"] = {k: scored[k]["addressable_mw"] for k in seller_keys}
         row["addressable_projects"] = {k: scored[k]["addressable_projects"]
                                        for k in seller_keys}
-        row["why_now"] = {k: profiles_mod.build_why_now(profile, scored[k], as_of)
-                          for k in seller_keys}
+        # The account list gives "why now" one column and one sentence. The fuller
+        # picture (momentum, slippage, portfolio context) is not dropped: it is on the
+        # company screen, inside the score breakdown, where there is room to read it.
+        row["why_now"] = {
+            k: outreach.first_sentence(profiles_mod.build_why_now(profile, scored[k], as_of))
+            for k in seller_keys
+        }
+
+        # Copy for the workflow screens. Generated here, never in the page, so there is
+        # one auditable place where the product makes a claim about an account. Only
+        # the five real seller types get it; "all" is a comparison view, not a pitch.
+        for key in seller_keys:
+            ps = scored[key]["project_scores"]
+            scored[key]["addressable_list"] = [
+                p for p in profile["projects"]
+                if ps.get(p["inr"], {}).get("addressable")
+            ]
+        row["size_phrase"] = {k: outreach.size_phrase(scored[k]) for k in seller_keys}
+        row["need"] = {k: outreach.build_need(profile, scored[k], k, as_of)
+                       for k in outreach.SELLER_CARD_ORDER}
+        row["draft"] = {k: outreach.build_draft(profile, scored[k], k, as_of)
+                        for k in outreach.SELLER_CARD_ORDER}
         row["score"] = default["score"]
         row["confidence"] = confidence
         # The two scores stay separate on the row. The action is a reading of both.
@@ -253,9 +274,16 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
                     "tech": resolved["tech"],
                     "window": resolved["window"],
                     "rationale": resolved["rationale"],
+                    # Workflow copy: what this seller sells, and who buys it.
+                    "card": outreach.SELLER_COPY.get(key, {}).get("card", ""),
+                    "sells": outreach.SELLER_COPY.get(key, {}).get("sells", ""),
+                    "titles": outreach.buyer_titles(key),
                 }
                 for key, resolved in ((k, scoring.resolve_profile(k)) for k in seller_keys)
             },
+            # The five cards on the first screen, in order. "all" is deliberately not
+            # among them: the workflow starts by asking what you sell.
+            "card_order": list(outreach.SELLER_CARD_ORDER),
             "saturation": {
                 "mw": scoring.MW_SATURATION,
                 "projects": scoring.COUNT_SATURATION,
