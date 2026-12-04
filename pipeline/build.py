@@ -851,6 +851,12 @@ def render_app(dataset: dict) -> str:
     # the second file is still in flight.
     if "DETAILS_READY" not in template:
         raise RuntimeError("template.html does not gate the company-page half")
+    # The primary interface shows only what it can serve: unsupported categories and
+    # products are documented in COVERAGE.md, not rendered. A stray "card-off" would
+    # mean someone re-added the old unsupported-category cards to screen 1.
+    if "card-off" in template:
+        raise RuntimeError("template.html still renders unsupported-category cards; "
+                           "coverage limitations belong in COVERAGE.md, not screen 1")
     with open(APP_PATH, "w", encoding="utf-8") as fh:
         fh.write(template.replace(HEAD_MARKER, _inline(head)))
 

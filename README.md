@@ -75,9 +75,9 @@ buying intent, because its sources contain none.
 | **Queued projects** | 1,697 active · 450,045 MW · **Texas only** (ERCOT) |
 | **Companies** | 4,400 — 2,612 operate plants, 1,232 hold queue positions, 807 hold planned assets, 236 hold more than one class |
 | **Energy consumers** | 931 commercial and industrial facilities that own generation rather than sell power |
-| **Products supported** | 14 of 28 subcategories, in 6 of 7 categories. The other 14 are listed in the UI with the data that is missing |
+| **Products supported** | 14 of 28 subcategories, in 6 of 7 categories. Unsupported ones are documented in [`COVERAGE.md`](COVERAGE.md), not shown in the app |
 | **Stack** | Python 3.9 standard library + `openpyxl`; dependency-free HTML app, no framework |
-| **Interface** | What you sell → what you sell exactly → your top 20 accounts → one company |
+| **Interface** | What you sell → your accounts, aggregated across the category → one company |
 | **Tests** | 18 build-time invariant checks, page-vs-pipeline arithmetic verification, and headless flow, copy, layout and load checks |
 
 ---
@@ -137,64 +137,74 @@ sell into a project that does not exist yet; an interconnection consultant canno
 into a plant that has been running since 1998. The two see almost disjoint account
 lists from the same dataset.
 
-## 3. The interface: four steps, three screens
+## 3. The interface: two clicks to an account
 
 The dashboard is a workflow, not a database. An earlier version put every company and
-every column on one screen, which meant a new user had to decide what to look at before
-they could do anything. The product is now **one question per screen**.
+every column on one screen, then a later one turned "what do you sell" into a
+two-step gate — pick a category, then the specific product — before showing a single
+account. Both cost a user a decision before they got anything back. The journey is
+now **select a category, see the accounts immediately**:
 
-### Screen 1 — what do you sell?
+1. Select what your business offers.
+2. Immediately see the companies worth your time.
+3. Click one to see the opportunity and how to approach it.
+
+### Screen 1 — what does your business offer?
 
 ![Choosing what you sell](docs/01-what-you-sell.png)
 
-Nothing but the question and the categories. Nothing downstream means anything until it
-is answered: "best account" is not a property of a company, it is a property of a
-company *and* a product.
+Six categories, nothing else. Picking one goes straight to its accounts — there is no
+second question standing between a seller and the list. **Only the six categories
+holding at least one supported product are shown at all.** Energy Efficiency &
+Sustainability, which has none, is absent rather than greyed out; the fourteen
+unsupported products inside the other six categories are documented in
+[`COVERAGE.md`](COVERAGE.md), not rendered here. A seller's first screen should be a
+short, honest list of what the product can do, not a longer list of what it cannot —
+that explanation still exists, it has simply moved to where someone looks for it on
+purpose rather than where it would delay the first useful screen.
 
-The national expansion raised the product taxonomy from 5 products to a multi-category
-tree, which is too many for one screen, so screen 1 became two steps: category, then
-the specific product. **Only 14 of the 28 subcategories in scope are supported.** The
-other 14 are shown, not hidden, each greyed out with the data that is missing — "no
-procurement, tender or RFP data is integrated", "no registry names the facilities
-enrolled in a demand response or VPP programme". One category (Energy Efficiency &
-Sustainability) has no supported product at all, and says so. Every count in that
-sentence is computed from the taxonomy rather than written into the copy, so it cannot
-go stale when the scope changes.
+Finance & Insurance is absent from the taxonomy entirely for the same reason it was
+removed earlier — a scope decision is a different statement from a data gap, and
+nothing on screen should imply we intend to serve it later. A build-time assertion
+fails if the old "not supported by this build" cards reappear on this screen.
 
-Finance & Insurance was removed from the product's scope and is absent from the
-taxonomy entirely, rather than listed as unsupported — a scope decision is a different
-statement from a data gap, and nothing on screen should imply we intend to serve it
-later. A self-test invariant fails the build if it reappears.
-
-![Choosing the product within a category](docs/01b-what-product.png)
-
-Listing them costs a little screen space and buys the one thing a seller needs from a
-tool like this: knowing where it is blind. A greyed-out card with a reason is useful. A
-card that silently produces a ranked list from data that cannot support it is worse than
-nothing.
-
-### Screen 2 — your top 20 accounts
+### Screen 2 — your accounts, aggregated across the category
 
 ![The top twenty accounts](docs/02-top-accounts.png)
+
+Picking "Operations & Maintenance" does not ask which of its three products you mean
+first — it shows the twenty best accounts **across all three at once**, each one
+appearing exactly once even when it qualifies for several. A company's row names the
+product it is shown under — its strongest of the three, by that product's own score,
+nothing blended or re-weighted — and names what else it is relevant for underneath:
+*"Inspection and monitoring · also O&M services, Equipment repair and refurbishment."*
+The de-duplication matters as much as the aggregation: summing three products' counts
+would have read as more accounts than the category holds, the same error the taxonomy
+build caught on screen 1 in an earlier phase.
+
+The specific product becomes an **optional filter**, not a gate — a row of chips above
+the list narrows the same ranking rather than asking a second question:
+
+![The optional product filter](docs/01b-what-product.png)
 
 Twenty rows, four columns: who, how big in plain language, why now in one sentence, and
 one button. Twenty is a week of calling, not a dataset to browse — and it is *up to*
 twenty, because a list of 20 padded with weak accounts is worse than a list of 8 good
 ones. Interconnection consulting returns 8 outreach-ready accounts and says so.
 
-A line above the list states the coverage behind it, per product, because the two asset
-classes have different geography:
+A line above the list states the coverage behind it, for whatever the current view is
+(the whole category, or one product once a chip narrows it), because the asset classes
+have different geography:
 
 > **Operating plants** from EIA-860M operating generators, all 51 states. **Projects in
-> development** from the ERCOT interconnection queue, Texas only. Both update monthly;
-> this build is from Dec 1, 2026.
+> development** from EIA's planned pipeline, all 51 states. **Interconnection queue**
+> from the ERCOT interconnection queue, Texas only, which adds queue stage and
+> month-over-month movement there. Both update monthly; this build is from Dec 1, 2026.
 
-For a product that sells only into development projects, that line also says outright
-that no queue outside ERCOT is integrated, so the list cannot see projects in any other
-state. Filters for state, county, technology and minimum MW sit in a bar that is
-collapsed by default, and they apply *before* the top twenty is taken, so narrowing to
-Wyoming returns the best twenty in Wyoming rather than whatever survives from a fixed
-national list. The county list re-scopes to the chosen state.
+Filters for state, county, technology and minimum MW sit in a bar that is collapsed by
+default, and they apply *before* the top twenty is taken, so narrowing to Wyoming
+returns the best twenty in Wyoming rather than whatever survives from a fixed national
+list. The county list re-scopes to the chosen state.
 
 ![The geographic and technology filters](docs/02b-filters.png)
 
@@ -645,11 +655,12 @@ asset, and inverts the opportunity.
 
 ### 7.8 Where the tailored pitch is written
 
-Writing the full needs paragraph and draft message for all 14,397 recommended
-company/product pairs put 2 MB on the wire, most of it copy nobody would open. The pitch
-is now written for the pairs the product can actually surface: the top 200 in each
-product's national ranking, plus the top 25 in each state and each technology — 5,536
-pairs, generous against the 20 rows a screen shows.
+Writing the full needs paragraph and draft message for all 20,856 recommended
+company/product pairs put far more on the wire than a 20-row screen could ever use.
+The pitch is now written for the pairs the product can actually surface: the top 200
+in each product's national ranking, plus the top 25 in each state and each
+technology — 7,177 pairs, generous against the 20 rows a screen shows, and against the
+category aggregation on screen 2, which draws on several products' rankings at once.
 
 **Every recommended account keeps its why-now line**, so no row of screen 2 is ever
 degraded, and every company keeps its full asset table and score breakdown. Only the
@@ -694,11 +705,12 @@ state list from the loaded rows and rejects a national coverage claim that the d
 not support — so an offline build falling back to the Texas-only sample cannot publish
 a national claim.
 
-**3. Rendered-page checks.** The dashboard is rendered headlessly and exercised —
-the two-step category flow, product switching, every filter combination, the company
-screen, the score box, the paged all-companies view — confirming no console errors and
-correct re-ranking. A text scan reads the generated copy for all 12 products × 20
-accounts × 3 fields, and the whole dataset is scanned for malformed prose.
+**3. Rendered-page checks.** The dashboard is rendered headlessly and exercised — the
+category-to-accounts flow, the optional product filter, de-duplication across a
+category's products, every geographic filter combination, the company screen, the
+score box, the paged all-companies view — confirming no console errors and correct
+re-ranking. A text scan reads the generated copy for all 14 products × 20 accounts ×
+3 fields, and the whole dataset is scanned for malformed prose.
 
 Every defect listed here was found this way, not by reading the code:
 
@@ -813,10 +825,11 @@ Stated plainly, because a scoring tool that hides its limits is worse than no to
    treated as active.
 10. **Momentum sees four reports, not a full history.** Enough to tell a one-off slip
     from a repeated delay; not enough to estimate a lifetime withdrawal rate.
-11. **15 of the 27 product subcategories in scope are unsupported** and are shown as such. This is a
-    stated limit rather than a hidden one, but it is still a limit: most of the energy
-    buying market is not addressable from these two sources.
-12. **The tailored pitch is written for 5,536 of 14,397 recommended pairs** (section
+11. **14 of the 28 product subcategories in scope are unsupported**, documented in
+    [`COVERAGE.md`](COVERAGE.md) rather than shown in the app. This is a stated limit
+    rather than a hidden one, but it is still a limit: most of the energy buying
+    market is not addressable from these two sources.
+12. **The tailored pitch is written for 7,177 of 20,856 recommended pairs** (section
     7.8). Far down a filtered ranking, the company screen shows the asset table and
     score breakdown with a general line instead of a written pitch.
 
@@ -852,6 +865,8 @@ docs/EXPANSION-PLAN.md  national expansion strategy: source feasibility, seller
 docs/DEMAND-SIDE-FEASIBILITY.md
                         demand-side assessment: C&I consumers, grid services and
                         efficiency -- sources verified, rejected and sequenced
+COVERAGE.md             every unsupported product and category, and why -- kept out
+                        of the app so screen 1 stays a short list of what it can do
 docs/                   dashboard screenshots used in this README
 app/template.html       the app, with markers where the data is spliced in
 refresh.sh              pull the latest reports and rebuild
