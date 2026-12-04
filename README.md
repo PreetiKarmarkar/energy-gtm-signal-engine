@@ -404,7 +404,7 @@ Requires Python 3.9+. `openpyxl` is the only third-party dependency, needed by t
 credentials, no account anywhere.
 
 ```bash
-git clone <this-repo>
+git clone https://github.com/PreetiKarmarkar/energy-gtm-signal-engine.git
 cd energy-gtm-signal-engine
 ./refresh.sh                 # creates .venv, pulls the latest ERCOT reports, rebuilds
 open app/index.html          # the dashboard: one self-contained file, no server
