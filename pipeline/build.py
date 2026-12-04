@@ -46,6 +46,17 @@ TEMPLATE_PATH = os.path.join(ROOT, "app", "template.html")
 # while the first question is being read, instead of before it.
 APP_PATH = os.path.join(ROOT, "app", "index.html")
 APP_DATA_PATH = os.path.join(ROOT, "app", "companies.json")
+# The company-page half of each record. Screens 1 and 2 -- pick a category, pick a
+# product, read the twenty accounts -- never touch these fields; only an opened
+# company page does. Shipping them in the same file as the ranking data meant the
+# first account list waited on fourteen megabytes of prose nobody had asked for yet,
+# so they travel in a second file the page fetches once the account lists are live.
+APP_DETAIL_PATH = os.path.join(ROOT, "app", "details.json")
+# Kept in one place because three things have to agree: what render_app strips out of
+# companies.json, what it writes to details.json, and what the self-test checks the
+# page does not read before that file lands.
+DETAIL_FIELDS = ("draft", "need", "details", "sub", "projects",
+                 "rollup_rules", "existing_plant_names")
 # The standalone build: everything inline, so the file opens from disk with no server
 # and no network. Larger and slower to first paint; the one to use offline.
 STANDALONE_PATH = os.path.join(ROOT, "app", "index.standalone.html")
@@ -71,6 +82,15 @@ PRELOAD_CLOSE = "<!--/PRELOAD-->"
 SHIP_ASSET_FIELDS = (
     "inr", "project_name", "asset_state", "state", "county", "capacity_mw", "tech",
     "cod", "age_years", "operating_year", "stage",
+    # A filed closure date, what kind of planned work this is, and whether the asset
+    # is facility-owned standby plant. The page shows the first two and the
+    # self-test checks the third, which is the only evidence behind the backup
+    # generation profile.
+    "retire_year", "kind", "is_backup",
+    # The balancing authority, which is the market an asset actually sits in. A
+    # state is not a market: Texas spans ERCOT, SPP, WECC and MISO, so the queue
+    # covering "Texas" covers only the ERCOT part of it.
+    "ba",
 )
 
 
@@ -142,14 +162,50 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
                   100.0 * operating["dropped_mw"]
                   / ((operating["dropped_mw"] + operating["kept_mw"]) or 1)))
 
-    asset_rows = project_rows + operating["assets"]
+    # EIA's own forward pipeline. Not an interconnection queue, and never merged
+    # into one: a queue position is a request, most of which are withdrawn, while a
+    # planned row has cleared enough of the process for EIA to call it planned and
+    # says how far along it is. It is also the only national development evidence
+    # the product has, because PJM, MISO, CAISO and SPP do not name the entity in
+    # their queues and EIA does.
+    planned = profiles_mod.build_planned_assets(eia.get("planned") or [], as_of)
+    log.append("EIA:   %d planned plants across %d states (%d rows inside ERCOT's "
+               "balancing authority skipped, already held at higher fidelity in the "
+               "queue)."
+               % (len(planned["assets"]), len(planned["states"]),
+                  planned["skipped_in_queue_ba"]))
+
+    # Filed uprates and repowers at plants that already exist. A dated capital
+    # decision is a project, not an attribute of an old asset.
+    material = {a["company_key"] for a in operating["assets"]}
+    capital = profiles_mod.build_capital_projects(
+        eia["generators"], as_of, company_keys=material)
+    if capital:
+        log.append("EIA:   %d filed capital projects at operating plants (%d uprates, "
+                   "%d repowers)."
+                   % (len(capital),
+                      sum(1 for c in capital if c["kind"] == "uprate"),
+                      sum(1 for c in capital if c["kind"] == "repower")))
+
+    retiring = [a for a in operating["assets"] if a.get("retire_year")]
+    if retiring:
+        log.append("EIA:   %d operating plants carry a filed retirement date, held by "
+                   "%d companies."
+                   % (len(retiring), len({a["company_key"] for a in retiring})))
+
+    asset_rows = project_rows + operating["assets"] + planned["assets"] + capital
     company_profiles = profiles_mod.build_company_profiles(
         asset_rows, fleet_index, history)
-    log.append("Normalized %d queued projects and %d operating plants into %d "
-               "companies (%d hold both)."
-               % (len(project_rows), len(operating["assets"]), len(company_profiles),
-                  sum(1 for p in company_profiles
-                      if p["active_projects"] and p["operating_plants"])))
+    log.append("Normalized %d queued projects, %d operating plants and %d planned "
+               "assets into %d companies."
+               % (len(project_rows), len(operating["assets"]),
+                  len(planned["assets"]) + len(capital), len(company_profiles)))
+
+    consumers = [p for p in company_profiles if p.get("is_consumer")]
+    if consumers:
+        log.append("EIA:   %d of those companies are energy consumers -- commercial "
+                   "and industrial facilities that own plant rather than sell power."
+                   % len(consumers))
 
     # --------------------------------------------------------------- 3. score
     seller_keys = list(scoring.SELLER_PROFILES.keys())
@@ -381,6 +437,16 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
                 "total_queue_mw": round(total_mw, 1),
                 "operating_plants": len(operating["assets"]),
                 "operating_mw": round(operating_total_mw, 1),
+                # EIA's forward pipeline, counted on its own. Kept out of "projects",
+                # which means the ERCOT queue and nothing else.
+                "planned_assets": len(planned["assets"]) + len(capital),
+                "planned_mw": round(sum(a["capacity_mw"] for a in
+                                        planned["assets"] + capital), 1),
+                "planned_states": len(planned["states"]),
+                "capital_projects": len(capital),
+                "retiring_plants": len(retiring),
+                "consumer_companies": sum(1 for c in companies if c.get("is_consumer")),
+                "backup_companies": sum(1 for c in companies if c.get("backup_assets")),
                 "states": len(state_totals),
                 "counties": len(county_totals),
                 "queue_companies": sum(1 for c in companies if c["active_projects"]),
@@ -459,11 +525,31 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
                                   / ((operating["dropped_mw"]
                                       + operating["kept_mw"]) or 1))),
                 },
+                "planned": {
+                    "name": "EIA-860M planned generators",
+                    "states": planned["states"],
+                    "scope": ("national" if len(planned["states"]) > 40
+                              else "partial" if planned["states"] else "none"),
+                    "cadence": "monthly",
+                    "note": ("EIA's own forward pipeline, not an interconnection "
+                             "queue: a row here has already cleared enough of the "
+                             "process for EIA to call it planned, and its status says "
+                             "how far. Rows inside ERCOT's balancing authority are "
+                             "left out, because the queue holds them at higher "
+                             "fidelity. Includes filed uprates and repowers at "
+                             "operating plants."),
+                },
                 "claim": (
+                    "National coverage of the operating generation fleet and of "
+                    "EIA's planned pipeline, plus the ERCOT interconnection queue. "
+                    "Development coverage outside Texas is EIA's planned list, which "
+                    "is later-stage and thinner than a queue: it carries no study "
+                    "stage, no interconnection agreements and no month-over-month "
+                    "movement. Not a complete picture of any market outside Texas."
+                    if len(operating["states"]) > 40 and len(planned["states"]) > 40
+                    else
                     "National coverage of the operating generation fleet, plus the "
-                    "ERCOT development queue. Not national coverage of projects under "
-                    "development, and not a complete picture of any market outside "
-                    "Texas."
+                    "ERCOT development queue."
                     if len(operating["states"]) > 40 else
                     "Texas only: the operating fleet fell back to bundled sample data, "
                     "so this build makes no national claim."
@@ -552,6 +638,11 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
                     # label an account list "development projects", "operating plants"
                     # or both.
                     "asset_states": list(resolved["asset_states"]),
+                    # Extra tests on the asset itself, for markets technology cannot
+                    # describe. Exported so the self-test can check the page is
+                    # shown exactly what the profile claims to address.
+                    "requires": resolved.get("requires"),
+                    "excludes": resolved.get("excludes"),
                     "rationale": resolved["rationale"],
                     # Workflow copy: what this seller sells, and who buys it.
                     "card": outreach.SELLER_COPY.get(key, {}).get("card", ""),
@@ -731,8 +822,35 @@ def render_app(dataset: dict) -> str:
     # counts, coverage and limitations. Screen 1 reads nothing else.
     head = {k: v for k, v in dataset.items() if k != "companies"}
 
+    # Two halves, in the same order, so the page can zip them back together by
+    # position without shipping the company key twice.
+    lean, detail = [], []
+    for company in dataset["companies"]:
+        lean.append({k: v for k, v in company.items() if k not in DETAIL_FIELDS})
+        detail.append({k: company[k] for k in DETAIL_FIELDS if k in company})
     with open(APP_DATA_PATH, "w", encoding="utf-8") as fh:
-        json.dump(dataset["companies"], fh, separators=(",", ":"))
+        json.dump(lean, fh, separators=(",", ":"))
+    with open(APP_DETAIL_PATH, "w", encoding="utf-8") as fh:
+        json.dump(detail, fh, separators=(",", ":"))
+    # The page joins the two halves by position and reads the company-page fields
+    # only from the second. Both of those are assumptions worth failing the build
+    # over: a leak would ship the prose twice, and a length mismatch would attach
+    # one company's draft email to another company's name.
+    if len(lean) != len(detail):
+        raise RuntimeError("the two record halves disagree: %d lean vs %d detail"
+                           % (len(lean), len(detail)))
+    leaked = sorted({f for row in lean for f in DETAIL_FIELDS if f in row})
+    if leaked:
+        raise RuntimeError("companies.json still carries company-page field(s) %s"
+                           % leaked)
+    missing = sorted({f for row in detail for f in DETAIL_FIELDS if f not in row})
+    if missing:
+        raise RuntimeError("details.json is missing field(s) %s" % missing)
+    # Every reader of a company-page field in the page has to be behind the
+    # readiness flag, or it will print a blank for whoever opens a company while
+    # the second file is still in flight.
+    if "DETAILS_READY" not in template:
+        raise RuntimeError("template.html does not gate the company-page half")
     with open(APP_PATH, "w", encoding="utf-8") as fh:
         fh.write(template.replace(HEAD_MARKER, _inline(head)))
 
@@ -773,7 +891,7 @@ def main(argv=None) -> int:
 
     if not args.no_app:
         render_app(dataset)
-        for path in (APP_PATH, APP_DATA_PATH, STANDALONE_PATH):
+        for path in (APP_PATH, APP_DATA_PATH, APP_DETAIL_PATH, STANDALONE_PATH):
             print("  Wrote %s (%.1f MB)"
                   % (os.path.relpath(path, ROOT), os.path.getsize(path) / 1e6))
 

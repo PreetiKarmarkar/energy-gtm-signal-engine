@@ -70,6 +70,19 @@ SELLER_COPY = {
         "titles": ["VP of Engineering", "Director of Procurement",
                    "Plant Manager"],
     },
+    "transformers": {
+        "card": "Transformers, switchgear, and electrical balance of plant.",
+        "sells": "transformers and electrical equipment",
+        "titles": ["Director of Procurement", "VP of Engineering",
+                   "Head of Electrical Design"],
+    },
+    # --- Energy & Grid Services ---------------------------------------------
+    "backup_generation": {
+        "card": "Standby generators and backup power for facilities.",
+        "sells": "backup and standby generation",
+        "titles": ["Director of Facilities", "Chief Engineer",
+                   "Head of Plant Operations"],
+    },
     # --- Engineering & Construction ----------------------------------------
     "epc": {
         "card": "Engineering, procurement, and construction delivery.",
@@ -121,7 +134,7 @@ SELLER_GROUPS = [
         "label": "Equipment & Hardware",
         "blurb": "Physical plant sold into projects under development.",
         "sellers": ["storage_hardware", "solar_equipment", "wind_equipment",
-                    "generators"],
+                    "generators", "transformers"],
     },
     {
         "key": "om",
@@ -134,6 +147,12 @@ SELLER_GROUPS = [
         "label": "Engineering & Construction",
         "blurb": "Delivery of projects being built.",
         "sellers": ["epc"],
+    },
+    {
+        "key": "grid_services",
+        "label": "Energy & Grid Services",
+        "blurb": "Sold to facilities that run energy assets of their own.",
+        "sellers": ["backup_generation"],
     },
     {
         "key": "consulting",
@@ -158,9 +177,6 @@ UNSUPPORTED_SELLERS = [
      "why": "No source carries a security posture, incident or compliance deadline."},
     {"group": "software", "label": "Energy management systems",
      "why": "The buyer is a building or facility owner, absent from generation data."},
-    {"group": "equipment", "label": "Transformers & electrical equipment",
-     "why": "Every project needs them, and the queue holds no balance-of-plant "
-            "detail, so accounts could only be ranked by project size."},
     {"group": "construction", "label": "Electrical engineering",
      "why": "Indistinguishable from EPC in this data: same accounts, same timing, no "
             "signal that separates them."},
@@ -173,19 +189,28 @@ UNSUPPORTED_SELLERS = [
     {"group": "consulting", "label": "Environmental consulting",
      "why": "Needs permitting and environmental review status; not ingested."},
     {"group": "grid_services", "label": "Virtual power plants",
-     "why": "Needs DER enrolment data; EIA-861 is annual utility aggregate with no "
-            "company-level buyer."},
+     "why": "We can see distributed assets at named facilities, but no public source "
+            "says which are enrolled in an aggregation. Owning a battery is not the "
+            "same as selling its flexibility, and we will not infer one from the "
+            "other."},
     {"group": "grid_services", "label": "Demand response",
-     "why": "No company-level buyer in any evaluated source."},
+     "why": "Enrolment is not observable: EIA-861 reports per utility and never names "
+            "a customer, and ISO registrations stop at the aggregator rather than the "
+            "participating site."},
     {"group": "grid_services", "label": "Microgrids",
-     "why": "The buyer is a campus, hospital or industrial site, absent from all "
-            "sources."},
+     "why": "The facilities are now in the data, but EIA does not say whether a site "
+            "can island from the grid, which is what makes it a microgrid. That flag "
+            "needs the DOE onsite-energy database, which is not yet integrated."},
     {"group": "grid_services", "label": "Energy trading & optimization",
      "why": "Needs market price, settlement and position data; none ingested."},
     {"group": "efficiency", "label": "Energy audits",
-     "why": "The buyer is a commercial or industrial facility, absent from this data."},
+     "why": "The buyer is now partly visible -- commercial and industrial sites that "
+            "own generation -- but every source here measures generation, not "
+            "consumption, and an audit is sold against how much energy a building "
+            "wastes."},
     {"group": "efficiency", "label": "C&I energy efficiency",
-     "why": "The buyer is a commercial or industrial facility, absent from this data."},
+     "why": "Same gap: no load, consumption or floor-area data is integrated, so "
+            "there is nothing to rank one facility above another on."},
     {"group": "efficiency", "label": "Carbon management",
      "why": "Needs emissions commitments or inventories; not in generation datasets."},
 ]
@@ -198,8 +223,6 @@ UNSUPPORTED_SELLERS = [
 # statement from "we lack the data for it". Nothing on screen should imply we intend
 # to serve it later.
 UNSUPPORTED_GROUPS = [
-    {"key": "grid_services", "label": "Energy & Grid Services",
-     "blurb": "No company-level buyer in any integrated source."},
     {"key": "efficiency", "label": "Energy Efficiency & Sustainability",
      "blurb": "The buyer is a commercial or industrial facility, not a generator."},
 ]

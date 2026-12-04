@@ -57,10 +57,53 @@ _COLUMN_MAP = {
     "balancing authority code": "ba_code",
     "operating year": "operating_year",
     "county": "county",
+    # Sector is what separates an energy *producer* from an energy *consumer* that
+    # happens to own generation. "Commercial" and "Industrial" rows are factories,
+    # hospitals and campuses with on-site plant -- the demand side, named and
+    # located, inside the file we already download every month.
+    "sector": "sector",
+    # Prime mover identifies what the machine is. Reciprocating engines (IC) burning
+    # petroleum liquids at a commercial or industrial site are backup generation,
+    # which is a market in its own right and invisible from technology alone.
+    "prime mover code": "prime_mover",
+    # Dated plans the operator has already filed. Each is a capital decision with a
+    # year attached, which is a far harder buying signal than an asset's age.
+    "planned retirement year": "retire_year",
+    "planned uprate year": "uprate_year",
+    "planned uprate of summer capacity (mw)": "uprate_mw",
+    "planned repower year": "repower_year",
+    # On the Planned sheet only.
+    "planned operation year": "planned_year",
 }
 
-# EIA-860M sheet names. "Operating" is the in-service fleet, which is what we want.
+# EIA-860M sheet names. "Operating" is the in-service fleet; "Planned" is EIA's own
+# forward pipeline, which is a different kind of evidence from an interconnection
+# queue and is kept separate from one throughout.
 _OPERATING_SHEETS = ("Operating", "Operating ", "operating")
+_PLANNED_SHEETS = ("Planned", "Planned ", "planned")
+
+# EIA's status ladder on the Planned sheet, newest-stage last. This is the planned
+# asset's equivalent of ERCOT's study phase: a real ordering of how close a project
+# is to existing, which is what makes viability measurable rather than a constant.
+_PLANNED_STAGES = (
+    ("(P)", "Planned, approvals not started", 0, 0.30),
+    ("(L)", "Regulatory approvals pending", 1, 0.45),
+    ("(T)", "Regulatory approvals received", 2, 0.65),
+    ("(U)", "Under construction, under half", 3, 0.80),
+    ("(V)", "Under construction, over half", 4, 0.92),
+    ("(TS)", "Construction complete", 5, 0.98),
+)
+
+
+def planned_stage(status: str):
+    """Map an EIA planned status string onto (label, rank, viability)."""
+    text = " ".join(str(status or "").split())
+    # "(TS)" has to be tested before "(T)", or every TS row reads as T.
+    for code, label, rank, viability in sorted(
+            _PLANNED_STAGES, key=lambda s: -len(s[0])):
+        if text.startswith(code):
+            return label, rank, viability
+    return "Planned, stage not stated", 0, 0.25
 
 # EIA technology strings are long; collapse them to the same buckets we use for ERCOT.
 _TECH_BUCKETS = (
@@ -168,6 +211,14 @@ def download_workbook(url: str, dest_path: str, timeout: int = 180) -> str:
 # --------------------------------------------------------------------------- parse
 
 
+def _float(value):
+    """A number from a spreadsheet cell, or None. Blank and text cells are common."""
+    try:
+        return float(str(value).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
 def _year(value):
     """EIA writes the operating year as a number, a float, or occasionally blank."""
     try:
@@ -260,11 +311,83 @@ def parse_workbook(path: str, state: str = None) -> list:
                 # that is already running is timed by how old it is, which is what
                 # decides when maintenance, refurbishment and recontracting are bought.
                 "operating_year": _year(cell("operating_year")),
+                "sector": " ".join(str(cell("sector") or "").split()),
+                "prime_mover": str(cell("prime_mover") or "").strip().upper(),
+                "ba_code": str(cell("ba_code") or "").strip().upper(),
+                "retire_year": _year(cell("retire_year")),
+                "uprate_year": _year(cell("uprate_year")),
+                "uprate_mw": _float(cell("uprate_mw")),
+                "repower_year": _year(cell("repower_year")),
                 "is_illustrative": False,
             }
         )
 
     return generators
+
+
+def parse_planned(path: str, state: str = None) -> list:
+    """
+    Parse the workbook's Planned sheet into forward-pipeline dicts.
+
+    This is EIA's own view of what is being built, nationally. It is not an
+    interconnection queue and must never be merged into one: a queue is a request,
+    most of which is withdrawn, while a row here has already cleared enough of the
+    process for EIA to call it planned. The two are kept as separate evidence.
+    """
+    import openpyxl
+
+    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    sheet = None
+    for candidate in _PLANNED_SHEETS:
+        if candidate in workbook.sheetnames:
+            sheet = workbook[candidate]
+            break
+    if sheet is None:
+        return []
+
+    header_row, columns = _find_header_row(sheet)
+    planned = []
+    for row in sheet.iter_rows(min_row=header_row + 1, values_only=True):
+        def cell(field):
+            idx = columns.get(field)
+            if idx is None or idx >= len(row):
+                return None
+            return row[idx]
+
+        entity = cell("entity_raw")
+        if not entity:
+            continue
+        row_state = (str(cell("state") or "")).strip().upper()
+        if state and row_state != state.upper():
+            continue
+        capacity = _float(cell("capacity_mw"))
+        if not capacity or capacity <= 0:
+            continue
+
+        technology = " ".join(str(cell("technology") or "").split())
+        stage, stage_rank, viability = planned_stage(cell("status"))
+        planned.append(
+            {
+                "entity_raw": " ".join(str(entity).split()),
+                "plant_name": " ".join(str(cell("plant_name") or "").split()),
+                "plant_id": str(cell("plant_id") or "").strip(),
+                "generator_id": str(cell("generator_id") or "").strip(),
+                "state": row_state,
+                "county": " ".join(str(cell("county") or "").split()),
+                "capacity_mw": capacity,
+                "technology": technology,
+                "tech_bucket": bucket_technology(technology),
+                "sector": " ".join(str(cell("sector") or "").split()),
+                "prime_mover": str(cell("prime_mover") or "").strip().upper(),
+                "ba_code": str(cell("ba_code") or "").strip().upper(),
+                "planned_year": _year(cell("planned_year")),
+                "stage": stage,
+                "stage_rank": stage_rank,
+                "viability": viability,
+                "is_illustrative": False,
+            }
+        )
+    return planned
 
 
 # ---------------------------------------------------------------------- sample I/O
@@ -280,6 +403,13 @@ _SAMPLE_FIELDS = [
     "tech_bucket",
     "status",
     "operating_year",
+    "sector",
+    "prime_mover",
+    "ba_code",
+    "retire_year",
+    "uprate_year",
+    "uprate_mw",
+    "repower_year",
     "is_illustrative",
 ]
 
@@ -327,6 +457,13 @@ def read_sample(path: str) -> dict:
                 or bucket_technology(row.get("technology", "")),
                 "status": row.get("status", "Operating"),
                 "operating_year": _year(row.get("operating_year")),
+                "sector": row.get("sector", ""),
+                "prime_mover": (row.get("prime_mover") or "").strip().upper(),
+                "ba_code": (row.get("ba_code") or "").strip().upper(),
+                "retire_year": _year(row.get("retire_year")),
+                "uprate_year": _year(row.get("uprate_year")),
+                "uprate_mw": _float(row.get("uprate_mw")),
+                "repower_year": _year(row.get("repower_year")),
                 # The bundled sample is illustrative, not a real EIA extract. This flag
                 # is what drives the "sample" badges in the UI.
                 "is_illustrative": str(row.get("is_illustrative", "")).strip().lower()
@@ -344,10 +481,14 @@ def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = Tr
     """
     Load the EIA operating fleet, preferring live data and falling back to the sample.
 
-    `state` of None loads every state. Returns {generators, is_sample, label, note,
-    states}, where `states` is the sorted list of state codes actually present in the
-    rows loaded -- computed from the data rather than assumed, so a fallback to the
-    Texas-only bundled sample cannot be reported as national coverage.
+    `state` of None loads every state. Returns {generators, planned, is_sample, label,
+    note, states, planned_states}, where the state lists are computed from the rows
+    actually loaded rather than assumed, so a fallback to the Texas-only bundled
+    sample cannot be reported as national coverage.
+
+    `planned` is EIA's own forward pipeline, and is empty on the sample path: the
+    bundled snapshot holds operating generators only, and an empty pipeline is
+    reported as such rather than implied to be a national one.
     """
     if allow_network:
         skipped = []
@@ -369,16 +510,20 @@ def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = Tr
                     raise RuntimeError(
                         "parsed 0 %s generators from live EIA workbook"
                         % (state or "US"))
+                planned = parse_planned(path, state=state)
                 note = "Live pull from EIA-860M, all states."
                 if skipped:
                     note += (" %s announced on the index but not published yet."
                              % ", ".join(skipped))
                 return {
                     "generators": generators,
+                    "planned": planned,
                     "is_sample": False,
                     "label": found["name"],
                     "note": note,
                     "states": sorted({g["state"] for g in generators if g["state"]}),
+                    "planned_states": sorted({p["state"] for p in planned
+                                              if p["state"]}),
                 }
             raise RuntimeError(
                 "no published EIA-860M workbook among the newest %d announced (%s)"
@@ -392,6 +537,8 @@ def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = Tr
     states = sorted({g["state"] for g in sample["generators"] if g["state"]})
     return {
         "generators": sample["generators"],
+        "planned": [],
+        "planned_states": [],
         "is_sample": True,
         "label": sample["label"],
         # Say the scope out loud. The bundled sample is Texas-only, so a build that

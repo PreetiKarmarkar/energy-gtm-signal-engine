@@ -232,6 +232,13 @@ def project_viability(project: dict, as_of: dt.date) -> dict:
 # inside the window, tapering over `ramp` months either side, with a small floor so a
 # company never scores exactly zero on timing alone.
 BUYING_WINDOWS = {
+    # Transformers, switchgear and protection are ordered against a construction
+    # calendar, and lead times have pushed the order earlier than the rest of the
+    # electrical scope, so the window opens wide and early.
+    "transformers": (12, 42, 18),
+    # A planned standby installation is specified late, close to the building being
+    # commissioned.
+    "backup_generation": (0, 36, 18),
     "all": (0, 36, 18),
     "grid_software": (-12, 12, 18),
     "epc": (12, 30, 12),
@@ -286,6 +293,9 @@ OPERATING_WINDOWS = {
     "repair": (15, 65, 6),
     "analytics": (0, 35, 8),
     "generators": (20, 65, 8),
+    # Standby engines run few hours a year, so they age by calendar rather than by
+    # duty: replacement and overhaul decisions cluster from about ten years old.
+    "backup_generation": (10, 35, 5),
 }
 
 
@@ -335,7 +345,8 @@ SELLER_PROFILES = {
         "group": "software",
         # Monitoring and SCADA are bought both for plants being built and for plants
         # already running, so this seller sees the whole universe.
-        "asset_states": ("queued", "operating"),
+        "asset_states": ("queued", "operating", "planned"),
+        "excludes": "retiring_soon",
         "weights": {"icp_fit": 15, "buying_window": 25, "viability": 20,
                     "momentum": 20, "size": 5, "relevant_projects": 15},
         "tech": {"Storage": 1.00, "Solar": 0.90, "Wind": 0.85, "Gas": 0.75,
@@ -352,7 +363,7 @@ SELLER_PROFILES = {
         "label": "EPC services",
         "group": "construction",
         # You cannot build a plant that is already built.
-        "asset_states": ("queued",),
+        "asset_states": ("queued", "planned"),
         "weights": {"icp_fit": 20, "buying_window": 30, "viability": 25,
                     "momentum": 10, "size": 10, "relevant_projects": 5},
         "tech": {"Storage": 1.00, "Solar": 0.95, "Wind": 0.70, "Gas": 0.60,
@@ -367,7 +378,7 @@ SELLER_PROFILES = {
     "storage_hardware": {
         "label": "Battery storage equipment",
         "group": "equipment",
-        "asset_states": ("queued",),
+        "asset_states": ("queued", "planned"),
         "weights": {"icp_fit": 35, "buying_window": 25, "viability": 20,
                     "momentum": 10, "size": 8, "relevant_projects": 2},
         "tech": {"Storage": 1.00, "Solar": 0.40, "Wind": 0.02, "Gas": 0.02,
@@ -387,7 +398,8 @@ SELLER_PROFILES = {
         # O&M seller saw only projects approaching commercial operation in Texas; the
         # buyer of long-term operations and maintenance is overwhelmingly the owner of
         # a plant that is already running.
-        "asset_states": ("queued", "operating"),
+        "asset_states": ("queued", "operating", "planned"),
+        "excludes": "retiring_soon",
         "weights": {"icp_fit": 20, "buying_window": 30, "viability": 25,
                     "momentum": 5, "size": 15, "relevant_projects": 5},
         "tech": {"Storage": 1.00, "Solar": 0.90, "Wind": 0.85, "Gas": 0.60,
@@ -442,6 +454,7 @@ SELLER_PROFILES = {
         "label": "Asset management software",
         "group": "software",
         "asset_states": ("operating",),
+        "excludes": "retiring_soon",
         "weights": {"icp_fit": 20, "buying_window": 20, "viability": 0,
                     "momentum": 0, "size": 25, "relevant_projects": 35},
         "tech": {"Storage": 1.00, "Solar": 0.95, "Wind": 0.95, "Gas": 0.90,
@@ -459,6 +472,7 @@ SELLER_PROFILES = {
         "label": "Inspection and monitoring",
         "group": "om",
         "asset_states": ("operating",),
+        "excludes": "retiring_soon",
         "weights": {"icp_fit": 25, "buying_window": 30, "viability": 0,
                     "momentum": 0, "size": 20, "relevant_projects": 25},
         "tech": {"Solar": 1.00, "Wind": 1.00, "Storage": 0.80, "Gas": 0.70,
@@ -475,6 +489,7 @@ SELLER_PROFILES = {
         "label": "Equipment repair and refurbishment",
         "group": "om",
         "asset_states": ("operating",),
+        "excludes": "retiring_soon",
         "weights": {"icp_fit": 20, "buying_window": 40, "viability": 0,
                     "momentum": 0, "size": 25, "relevant_projects": 15},
         "tech": {"Gas": 1.00, "Coal": 0.95, "Hydro": 0.90, "Wind": 0.85,
@@ -490,7 +505,8 @@ SELLER_PROFILES = {
     "analytics": {
         "label": "Energy analytics and AI",
         "group": "software",
-        "asset_states": ("queued", "operating"),
+        "asset_states": ("queued", "operating", "planned"),
+        "excludes": "retiring_soon",
         "weights": {"icp_fit": 15, "buying_window": 15, "viability": 10,
                     "momentum": 15, "size": 20, "relevant_projects": 25},
         "tech": {"Storage": 1.00, "Solar": 0.95, "Wind": 0.95, "Gas": 0.85,
@@ -506,7 +522,7 @@ SELLER_PROFILES = {
     "solar_equipment": {
         "label": "Solar equipment",
         "group": "equipment",
-        "asset_states": ("queued",),
+        "asset_states": ("queued", "planned"),
         "weights": {"icp_fit": 35, "buying_window": 25, "viability": 20,
                     "momentum": 10, "size": 8, "relevant_projects": 2},
         "tech": {"Solar": 1.00, "Storage": 0.30, "Wind": 0.02, "Gas": 0.0,
@@ -523,7 +539,7 @@ SELLER_PROFILES = {
     "wind_equipment": {
         "label": "Wind equipment",
         "group": "equipment",
-        "asset_states": ("queued",),
+        "asset_states": ("queued", "planned"),
         "weights": {"icp_fit": 35, "buying_window": 25, "viability": 20,
                     "momentum": 10, "size": 8, "relevant_projects": 2},
         "tech": {"Wind": 1.00, "Solar": 0.02, "Storage": 0.02, "Gas": 0.0,
@@ -539,7 +555,7 @@ SELLER_PROFILES = {
     "generators": {
         "label": "Generators and turbines",
         "group": "equipment",
-        "asset_states": ("queued", "operating"),
+        "asset_states": ("queued", "operating", "planned"),
         "weights": {"icp_fit": 30, "buying_window": 25, "viability": 15,
                     "momentum": 5, "size": 15, "relevant_projects": 10},
         "tech": {"Gas": 1.00, "Oil": 0.70, "Biomass": 0.50, "Coal": 0.40,
@@ -550,6 +566,52 @@ SELLER_PROFILES = {
             "months out, and operating thermal plants past twenty years old where "
             "units are replaced rather than rebuilt. Coal keeps a partial multiplier "
             "because gas conversion is a real opportunity."
+        ),
+    },
+    # ---- activated by reading EIA-860M's sector and prime-mover columns ----
+    "backup_generation": {
+        "label": "Backup and standby generation",
+        "group": "grid_services",
+        "asset_states": ("operating", "planned"),
+        # The market is defined by who owns the machine, not by what it burns. A
+        # reciprocating engine at a hospital is backup generation; the identical
+        # engine at a merchant plant is a power station. `requires` carries that
+        # distinction, which no technology multiplier can.
+        "requires": "is_backup",
+        "weights": {"icp_fit": 15, "buying_window": 30, "viability": 0,
+                    "momentum": 0, "size": 20, "relevant_projects": 35},
+        "tech": {"Gas": 1.00, "Oil": 1.00, "Other": 0.60, "Biomass": 0.50,
+                 "Coal": 0.30, "Solar": 0.0, "Wind": 0.0, "Storage": 0.40,
+                 "Nuclear": 0.0, "Hydro": 0.0},
+        "rationale": (
+            "Sold to facilities that already own standby plant, which is the only "
+            "group this data can prove buys it: a commercial or industrial site with "
+            "a reciprocating engine or combustion turbine on federal record. Count of "
+            "sites carries 35 points and size 20, because a multi-site operator "
+            "replaces engines on a rolling programme rather than once. Viability and "
+            "momentum are zero for the same reason they are on every operating-only "
+            "profile: the machine exists, and one EIA snapshot shows no movement."
+        ),
+    },
+    "transformers": {
+        "label": "Transformers and electrical equipment",
+        "group": "equipment",
+        # Bought while something is being built or rebuilt, never against a plant
+        # that is simply running, so operating assets are not addressable here.
+        "asset_states": ("queued", "planned"),
+        "weights": {"icp_fit": 15, "buying_window": 35, "viability": 25,
+                    "momentum": 10, "size": 10, "relevant_projects": 5},
+        # Every generating project needs transformers, switchgear and protection,
+        # so technology barely discriminates and ICP fit is weighted low.
+        "tech": {"Gas": 1.00, "Solar": 0.95, "Wind": 0.95, "Storage": 0.95,
+                 "Coal": 0.70, "Oil": 0.70, "Nuclear": 0.90, "Hydro": 0.85,
+                 "Biomass": 0.80, "Other": 0.70},
+        "rationale": (
+            "Buying window carries 35 and viability 25, the same shape as EPC, "
+            "because electrical equipment is ordered against a construction calendar "
+            "and only for projects that actually proceed. Filed uprates and repowers "
+            "at operating plants count here as well as new build: replacing a "
+            "transformer is most of what a repower is."
         ),
     },
 }
@@ -574,6 +636,13 @@ def resolve_profile(seller_key: str) -> dict:
         # storage-hardware seller from being shown a 1970s hydro plant and an
         # equipment-repair seller from being shown a project that does not exist yet.
         "asset_states": tuple(profile.get("asset_states", ("queued", "operating"))),
+        # An optional extra test on the asset itself, for markets that technology
+        # cannot describe. See score_project.
+        "requires": profile.get("requires"),
+        # The mirror of `requires`: a boolean on the asset that rules it out. Used
+        # for filed retirements, which end a service opportunity and start an
+        # equipment one, so each profile decides for itself.
+        "excludes": profile.get("excludes"),
         "rationale": profile["rationale"],
     }
 
@@ -619,8 +688,18 @@ def score_project(project: dict, seller_key: str) -> dict:
         # into, and the asset class has to be one this seller sells to at all. An
         # equipment-repair seller and an EPC seller can both look at a gas plant and
         # only one of them has an opportunity.
+        # Two independent tests, plus one optional third. Some markets are not
+        # defined by technology at all: backup generation is an engine owned by a
+        # facility, and the technology bucket reads "Gas" whether the owner is a
+        # hospital or a merchant power plant. `requires` names a boolean the asset
+        # itself must carry, so that market can be targeted without pretending a
+        # technology multiplier describes it.
         "addressable": (multiplier >= ADDRESSABLE_MIN_MULTIPLIER
-                        and asset_state in seller["asset_states"]),
+                        and asset_state in seller["asset_states"]
+                        and (not seller.get("requires")
+                             or bool(project.get(seller["requires"])))
+                        and not (seller.get("excludes")
+                                 and project.get(seller["excludes"]))),
         "window": window["value"],
         "window_note": window["note"],
         "viability": viability,
@@ -663,8 +742,13 @@ def score_company(profile_row: dict, seller_key: str) -> dict:
     # battery would score near zero for a storage-hardware seller purely for being
     # large -- and the five original profiles would have changed meaning the moment a
     # second asset class entered the list.
+    # The ICP denominator has to use the same test as addressability, or a seller's
+    # "share of portfolio addressable" is measured against assets it could never
+    # sell into and reads far worse than it is.
     universe = [p for p in projects
-                if p.get("asset_state", "queued") in seller["asset_states"]]
+                if p.get("asset_state", "queued") in seller["asset_states"]
+                and (not seller.get("requires") or bool(p.get(seller["requires"])))
+                and not (seller.get("excludes") and p.get(seller["excludes"]))]
     paired = [(p, by_inr[p["inr"]]) for p in universe]
 
     total_mw = sum(p["capacity_mw"] for p in universe) or 1.0

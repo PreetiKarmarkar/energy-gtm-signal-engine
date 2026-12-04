@@ -103,8 +103,10 @@ def run(dataset: dict) -> list:
 
     # -- 5. addressable pools are consistent with the queue ----------------------
     for company in companies:
-        held_mw = company["total_queue_mw"] + company["operating_mw"]
-        held_n = company["active_projects"] + company["operating_plants"]
+        held_mw = (company["total_queue_mw"] + company["operating_mw"]
+                   + company["planned_mw"])
+        held_n = (company["active_projects"] + company["operating_plants"]
+                  + company["planned_assets"])
         for key in sellers:
             addr_mw = company["addressable_mw"][si[key]]
             addr_n = company["addressable_projects"][si[key]]
@@ -137,10 +139,13 @@ def run(dataset: dict) -> list:
             seen[project["inr"]] = company["company"]
         # Each class rolls up to its own total. Checking the combined sum would let
         # a queued project and an operating plant trade places unnoticed.
-        queued = [p for p in company["projects"] if p.get("asset_state") != "operating"]
+        queued = [p for p in company["projects"]
+                  if p.get("asset_state", "queued") == "queued"]
         running = [p for p in company["projects"] if p.get("asset_state") == "operating"]
+        planned = [p for p in company["projects"] if p.get("asset_state") == "planned"]
         q_sum = round(sum(p["capacity_mw"] for p in queued), 1)
         o_sum = round(sum(p["capacity_mw"] for p in running), 1)
+        p_sum = round(sum(p["capacity_mw"] for p in planned), 1)
         if abs(q_sum - company["total_queue_mw"]) > 0.5:
             raise SelfTestError("%s queued MW sum %s != total_queue_mw %s"
                                 % (company["company"], q_sum, company["total_queue_mw"]))
@@ -155,8 +160,16 @@ def run(dataset: dict) -> list:
             raise SelfTestError("%s holds %d operating plants but reports %d"
                                 % (company["company"], len(running),
                                    company["operating_plants"]))
+        if abs(p_sum - company["planned_mw"]) > 0.5:
+            raise SelfTestError("%s planned MW sum %s != planned_mw %s"
+                                % (company["company"], p_sum, company["planned_mw"]))
+        if len(planned) != company["planned_assets"]:
+            raise SelfTestError("%s holds %d planned assets but reports %d"
+                                % (company["company"], len(planned),
+                                   company["planned_assets"]))
     expected_rows = (dataset["meta"]["counts"]["projects"]
-                     + dataset["meta"]["counts"]["operating_plants"])
+                     + dataset["meta"]["counts"]["operating_plants"]
+                     + dataset["meta"]["counts"]["planned_assets"])
     if len(seen) != expected_rows:
         raise SelfTestError("asset census mismatch: %d unique vs %d reported"
                             % (len(seen), expected_rows))
@@ -244,11 +257,11 @@ def run(dataset: dict) -> list:
                   "absent for every deprioritized one, with a pipeline-written "
                   "fallback for the rest.")
 
-    # -- 11. the two asset classes are well formed -------------------------------
+    # -- 11. the three asset classes are well formed -----------------------------
     for company in companies:
         for row in company["projects"]:
             state = row.get("asset_state")
-            if state not in ("queued", "operating"):
+            if state not in ("queued", "operating", "planned"):
                 raise SelfTestError("asset %s has unknown asset_state %r"
                                     % (row["inr"], state))
             if state == "operating":
@@ -257,8 +270,16 @@ def run(dataset: dict) -> list:
                                         % (row["inr"], row["age_years"]))
             else:
                 if row.get("age_years") is not None:
-                    raise SelfTestError("queued project %s carries an age, which "
-                                        "belongs to operating plant only" % row["inr"])
+                    raise SelfTestError("%s asset %s carries an age, which belongs to "
+                                        "operating plant only" % (state, row["inr"]))
+            if state == "planned":
+                # A planned asset's whole claim is that someone has filed a date and
+                # a stage for it. Without both it is an assertion, not evidence.
+                if not row.get("cod"):
+                    raise SelfTestError("planned asset %s has no operation date"
+                                        % row["inr"])
+                if not (row.get("stage") or "").strip():
+                    raise SelfTestError("planned asset %s has no stage" % row["inr"])
     checks.append("Every asset is a well-formed member of its class.")
 
     # -- 12. no seller is ever shown an asset class it does not sell to ----------
@@ -325,10 +346,12 @@ def run(dataset: dict) -> list:
     unsupported = len(scoring_block["unsupported_sellers"])
     # The taxonomy began as 30 subcategories across 8 categories. Finance & Insurance
     # and its 3 subcategories were removed from the product's scope -- a decision, not
-    # a data gap -- leaving 27 across 7. The number is pinned so a subcategory cannot
-    # be dropped silently: changing it should take a deliberate edit here.
-    if supported + unsupported != 27:
-        raise SelfTestError("taxonomy covers %d subcategories, not the 27 in scope"
+    # a data gap -- leaving 27. Backup and standby generation was then added as a
+    # subcategory of its own, which the original taxonomy did not have, giving 28.
+    # The number is pinned so a subcategory cannot be added or dropped silently:
+    # changing it should take a deliberate edit here.
+    if supported + unsupported != 28:
+        raise SelfTestError("taxonomy covers %d subcategories, not the 28 in scope"
                             % (supported + unsupported))
     if any(g["key"] == "finance" for g in scoring_block["groups"]) or \
             any(u["group"] == "finance" for u in scoring_block["unsupported_sellers"]):
@@ -368,5 +391,60 @@ def run(dataset: dict) -> list:
                                 "companies" % (key, n, total))
     checks.append("No published account count exceeds the %d companies in the "
                   "dataset." % total)
+
+    # ---- 17. per-seller asset predicates are actually honoured -----------------
+    # Some markets are not defined by technology. Backup generation is an engine
+    # owned by a facility, and a filed retirement ends a service opportunity. Those
+    # rules live on the profile as `requires` and `excludes`, and they decide both
+    # addressability and the ICP denominator -- so a silent regression would quietly
+    # sell standby generators to merchant power plants. Checked against the assets
+    # the page can actually reach.
+    order = dataset["scoring"]["seller_order"]
+    for key, seller in sellers.items():
+        need, bar = seller.get("requires"), seller.get("excludes")
+        if not need and not bar:
+            continue
+        idx = order.index(key)
+        for company in companies:
+            for row in company["projects"]:
+                if not (row.get("fit", 0) >> idx) & 1:
+                    continue
+                if need and not row.get(need):
+                    raise SelfTestError(
+                        "%s / %s is addressable on asset %s, which does not satisfy "
+                        "the profile's own %r test"
+                        % (company["company"], key, row["inr"], need))
+                if bar and row.get(bar):
+                    raise SelfTestError(
+                        "%s / %s is addressable on asset %s, which the profile's %r "
+                        "rule excludes" % (company["company"], key, row["inr"], bar))
+    gated = [k for k, v in sellers.items() if v.get("requires") or v.get("excludes")]
+    checks.append("Asset predicates are honoured for the %d profile%s that declare "
+                  "one." % (len(gated), "" if len(gated) == 1 else "s"))
+
+    # ---- 18. the planned pipeline never double counts the ERCOT queue ----------
+    # EIA lists planned generators in ERCOT too. They are dropped at ingest, because
+    # the queue holds the same projects with stage, interconnection agreements and
+    # month-over-month movement. If that filter ever lapses, Texas development would
+    # be counted twice under two identities, which is the kind of error that inflates
+    # every Texas number in the product at once.
+    # The test is on the balancing authority, not the state. Texas spans ERCOT, SPP,
+    # WECC and MISO, so a planned project in El Paso or the Panhandle is in Texas and
+    # is not in the ERCOT queue -- checking by state would wrongly drop it.
+    covered_ba = {row.get("ba") for company in companies for row in company["projects"]
+                  if row.get("asset_state") == "queued"} - {None, ""}
+    for company in companies:
+        for row in company["projects"]:
+            if row.get("asset_state") != "planned":
+                continue
+            if row.get("kind") in ("uprate", "repower"):
+                continue  # a modification at an existing plant, not a queue project
+            if row.get("ba") in covered_ba:
+                raise SelfTestError(
+                    "planned asset %s sits in balancing authority %s, which the "
+                    "interconnection queue already covers, so it would be counted "
+                    "twice" % (row["inr"], row.get("ba")))
+    checks.append("No planned asset duplicates a market the queue already covers "
+                  "(%s)." % ", ".join(sorted(covered_ba)))
 
     return checks

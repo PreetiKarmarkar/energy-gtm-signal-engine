@@ -312,8 +312,10 @@ section.block > h2 {
   display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
   text-transform: uppercase; padding: 1px 7px; border-radius: 4px; white-space: nowrap;
 }
-.cls-op  { background: var(--accent-sft); color: var(--accent-dk); }
-.cls-dev { background: #f1f3f5; color: var(--ink-2); }
+.cls-op   { background: var(--accent-sft); color: var(--accent-dk); }
+/* Planned sits between the two: the project is real and dated, but not yet built. */
+.cls-plan { background: #fff4e0; color: #8a5a00; }
+.cls-dev  { background: #f1f3f5; color: var(--ink-2); }
 .proj tr.off td { opacity: 0.55; }
 
 .prose { font-size: 16px; line-height: 1.68; color: var(--ink); max-width: 68ch; margin: 0; }
@@ -495,7 +497,13 @@ const HEAD = /*__HEAD__*/null;
 
 let DATA = null;
 let COMPANIES_READY = false;
+/* The company-page half of each record arrives in a second file, after the
+   account lists are already usable. Anything that reads those fields checks
+   this first and re-renders when it flips, rather than printing a blank. */
+let DETAILS_READY = false;
 let LOAD_FAILED = null;
+/* Set only when the account lists loaded but the company-page half did not. */
+let DETAIL_FAILED = null;
 
 /* The seller picked on screen 1, remembered so that returning to the app does not
    ask the same question twice. */
@@ -557,7 +565,11 @@ function companyByKey(key) {
    does not exist yet are different opportunities, bought by different budgets. */
 function classPhrase(key) {
   const a = sellerCfg(key).asset_states || [];
-  const op = a.indexOf("operating") !== -1, dev = a.indexOf("queued") !== -1;
+  const op = a.indexOf("operating") !== -1;
+  /* The ERCOT queue and EIA's planned pipeline are different evidence, but to a
+     seller they are the same kind of opportunity: something being built. The
+     distinction that matters on this line is built versus running. */
+  const dev = a.indexOf("queued") !== -1 || a.indexOf("planned") !== -1;
   if (op && dev) return "operating plants and projects in development";
   if (op) return "operating plants";
   return "projects in development";
@@ -587,6 +599,10 @@ function isFit(asset, i) { return ((asset.fit || 0) >> i) & 1; }
    anyway and the extra line would say nothing. */
 function scopedFit(c, i) {
   if (!state.st && !state.county) return null;
+  /* The asset rows this counts arrive with the company-page half. Until then the
+     line is left off rather than shown with a number counted from nothing; the
+     re-render when DETAILS_READY flips puts it back. */
+  if (!DETAILS_READY) return null;
   let n = 0, mw = 0, total = 0;
   for (const a of c.projects) {
     if (!isFit(a, i)) continue;
@@ -803,14 +819,23 @@ function coverageLine(key) {
         : n0(cov.operating.states.length) + " state" +
           (cov.operating.states.length === 1 ? "" : "s")));
   }
+  if (a.indexOf("planned") !== -1 && cov.planned && cov.planned.states.length) {
+    parts.push("<b>Projects in development</b> from " + esc(cov.planned.name) +
+      ", " + (cov.planned.states.length > 40
+        ? "all " + n0(cov.planned.states.length) + " states"
+        : n0(cov.planned.states.length) + " state" +
+          (cov.planned.states.length === 1 ? "" : "s")));
+  }
   if (a.indexOf("queued") !== -1) {
-    parts.push("<b>Projects in development</b> from the " + esc(cov.queue.name) +
-      ", Texas only");
+    parts.push("<b>" + (a.indexOf("planned") !== -1 ? "Interconnection queue" :
+      "Projects in development") + "</b> from the " + esc(cov.queue.name) +
+      ", Texas only" + (a.indexOf("planned") !== -1
+        ? ", which adds queue stage and month-over-month movement there" : ""));
   }
   return '<div class="coverage">' + parts.join(". ") + ". " +
     (parts.length > 1 ? "Both update" : "Updates") + " monthly; " +
     "this build is from " + esc(mdy(DATA.meta.as_of)) + "." +
-    (a.length === 1 && a[0] === "queued"
+    (a.indexOf("queued") !== -1 && a.indexOf("planned") === -1
       ? " No interconnection queue outside ERCOT is integrated yet, so this list " +
         "cannot see development projects in any other state."
       : "") +
@@ -967,6 +992,18 @@ function wireFilters() {
 
 /* ------------------------------------------------- screen 3: one company */
 function renderCompany(key) {
+  if (!DETAILS_READY) {
+    const co = companyByKey(key);
+    $("screen").innerHTML =
+      '<div class="page"><div class="empty-note">' +
+      (DETAIL_FAILED
+        ? "Could not load the account detail for " +
+          esc(co ? co.company : "this company") + ".<br>" + esc(DETAIL_FAILED)
+        : "Loading the account detail for " +
+          esc(co ? co.company : "this company") + "&hellip;") +
+      "</div></div>";
+    return;
+  }
   const c = companyByKey(key);
   if (!c) { go("#/accounts"); return; }
   const k = state.seller, i = si();
@@ -976,6 +1013,11 @@ function renderCompany(key) {
   /* Their assets. Operating plants first, oldest first, because age is what makes
      one an opportunity; then projects by soonest online date. Assets with no stated
      date sort last: "unknown" is not the same as "soon". */
+  const CLS = {
+    operating: ["Operating", "cls-op"],
+    planned:   ["Planned", "cls-plan"],
+    queued:    ["Development", "cls-dev"],
+  };
   const assets = c.projects.slice().sort((a, b) => {
     const ao = a.asset_state === "operating", bo = b.asset_state === "operating";
     if (ao !== bo) return ao ? -1 : 1;
@@ -1013,13 +1055,13 @@ function renderCompany(key) {
         "</tr></thead><tbody>" +
         assets.map((p) => {
           const op = p.asset_state === "operating";
+          const tag = CLS[p.asset_state || "queued"] || CLS.queued;
           /* An asset of a class this seller does not sell to is still shown -- it is
              part of the account -- but dimmed, because it is not the opportunity. */
           const mine = allowed.indexOf(p.asset_state) !== -1;
           return '<tr class="' + (mine ? "" : "off") + '">' +
             '<td class="pname">' + esc(p.project_name) + "</td>" +
-            '<td><span class="cls-tag ' + (op ? "cls-op" : "cls-dev") + '">' +
-              (op ? "Operating" : "Development") + "</span></td>" +
+            '<td><span class="cls-tag ' + tag[1] + '">' + tag[0] + "</span></td>" +
             "<td>" + esc(p.tech) + "</td>" +
             '<td class="r num">' + n1(p.capacity_mw) + "</td>" +
             "<td>" + esc(p.county + (p.state ? ", " + p.state : "")) + "</td>" +
@@ -1330,6 +1372,7 @@ function boot(data) {
 
 if (INLINE_DATA) {
   COMPANIES_READY = true;
+  DETAILS_READY = true;
   boot(INLINE_DATA);
 } else if (HEAD) {
   HEAD.companies = [];
@@ -1340,9 +1383,27 @@ if (INLINE_DATA) {
       DATA.companies = rows;
       COMPANIES_READY = true;
       render();
+      /* Only now: on a phone these two files share one narrow pipe, so fetching
+         them together would have made the account lists wait for prose that is
+         not on screen yet. */
+      return fetch("details.json")
+        .then((r) => r.json())
+        .then((extra) => {
+          if (extra.length !== rows.length) {
+            throw new Error("details.json holds " + extra.length +
+                            " records for " + rows.length + " companies");
+          }
+          /* Same order, by construction in render_app, so position is the join. */
+          extra.forEach((half, i) => Object.assign(rows[i], half));
+          DETAILS_READY = true;
+          render();
+        });
     })
     .catch((err) => {
-      LOAD_FAILED = String(err);
+      /* A company list already on screen is worth keeping: only say the load
+         failed if it never arrived at all. */
+      if (!COMPANIES_READY) { LOAD_FAILED = String(err); }
+      DETAIL_FAILED = COMPANIES_READY ? String(err) : null;
       render();
     });
 } else {

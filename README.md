@@ -1,8 +1,9 @@
 # Energy GTM Signal Engine
 
 **A go-to-market signal engine for the US power market.** It ingests the national
-EIA-860M operating generator fleet and the ERCOT interconnection queue, resolves
-operators and developers to parent companies, scores each account as a sales
+EIA-860M operating generator fleet, EIA's national planned-generator pipeline and the
+ERCOT interconnection queue, resolves operators, developers and the commercial and
+industrial facilities that run plant of their own to parent companies, scores each account as a sales
 opportunity from asset-level evidence, and recommends one next action per account —
 for the specific thing you sell.
 
@@ -15,7 +16,7 @@ for the specific thing you sell.
 **The problem.** The data a seller needs to find the companies that own and build power
 in America is already public and already free. EIA publishes the operating fleet every
 month; ERCOT publishes its interconnection queue every month. Between them this build
-holds 10,479 operating plants and 1,697 development projects. What a spreadsheet will
+holds 11,362 operating plants, 1,410 planned assets and 1,697 queued projects. What a spreadsheet will
 not tell a seller is who actually owns each asset, which of those owners are worth a
 call *for what they sell*, whether the moment is right, and which accounts are solid
 enough to call rather than research. Territories get worked by capacity and by name
@@ -27,7 +28,7 @@ consecutive ERCOT reports to see what each project actually did. Every asset is 
 on six components; asset scores roll up to the account over the assets the chosen
 seller can actually sell into, so picking "equipment inspection" instead of "EPC
 services" re-weights, re-filters and re-ranks the whole list — including which of the
-two asset classes is even addressable. Each account carries an opportunity signal and,
+three asset classes is even addressable. Each account carries an opportunity signal and,
 separately, a data confidence score. Crossing the two produces one recommended action.
 
 **The two findings that shaped it.**
@@ -38,10 +39,19 @@ separately, a data confidence score. Crossing the two produces one recommended a
    it was largely rewarding projects for falling behind.
 2. **Almost no interconnection queue names the buyer.** Expanding beyond Texas turned
    on one question: does the queue publish the *interconnecting entity*? ERCOT and
-   NYISO do. CAISO, SPP and MISO do not, at any level of engineering effort, which is
-   why this build's development-project coverage is still Texas only while its
-   operating-asset coverage is national. The full assessment is in
+   NYISO do. CAISO, SPP and MISO do not, at any level of engineering effort. EIA's
+   own planned-generator list closes part of that gap — it names the operator for
+   1,410 planned assets in all 51 states — but it is not a queue: it carries no study
+   stage, no interconnection agreement and no month-over-month movement, so forward
+   coverage outside Texas is real but thinner. The full assessment is in
    [`docs/EXPANSION-PLAN.md`](docs/EXPANSION-PLAN.md).
+3. **The demand side was already in the file.** EIA-860M carries a `Sector` column and
+   a prime-mover code on every generator. The build had been downloading both and
+   discarding them. Reading them separates the 931 commercial and industrial facilities
+   that own generation from the utilities and IPPs that sell power, and identifies
+   backup generation by prime mover — two markets the brief named, from a source
+   already in hand. The assessment is in
+   [`docs/DEMAND-SIDE-FEASIBILITY.md`](docs/DEMAND-SIDE-FEASIBILITY.md).
 
 **Why a revenue team would use it.** It converts two large public spreadsheets into a
 ranked, filtered call list with the reason attached, per product: for O&M services, 369
@@ -60,13 +70,15 @@ buying intent, because its sources contain none.
 | | |
 |---|---|
 | **Current build** | EIA-860M `october_generator2026.xlsx` + ERCOT GIS Report November 2026 — both pulled live, 2026-12-01 |
-| **Operating assets** | 10,479 plants · 1,357,487 MW · **51 states and DC** · 1,370 counties |
-| **Development projects** | 1,697 active · 450,045 MW · **Texas only** (ERCOT) |
-| **Companies** | 2,963 — 1,788 operate plants, 1,232 hold queue positions, 57 do both |
-| **Products supported** | 12 of 27 subcategories, in 5 of 7 categories. The other 15 are listed in the UI with the data that is missing |
+| **Operating assets** | 11,362 plants · 1,370,999 MW · **51 states and DC** · 1,447 counties |
+| **Planned assets** | 1,410 · 211,867 MW · **51 states and DC** (EIA's planned list, outside ERCOT's balancing authority) |
+| **Queued projects** | 1,697 active · 450,045 MW · **Texas only** (ERCOT) |
+| **Companies** | 4,400 — 2,612 operate plants, 1,232 hold queue positions, 807 hold planned assets, 236 hold more than one class |
+| **Energy consumers** | 931 commercial and industrial facilities that own generation rather than sell power |
+| **Products supported** | 14 of 28 subcategories, in 6 of 7 categories. The other 14 are listed in the UI with the data that is missing |
 | **Stack** | Python 3.9 standard library + `openpyxl`; dependency-free HTML app, no framework |
 | **Interface** | What you sell → what you sell exactly → your top 20 accounts → one company |
-| **Tests** | 16 build-time invariant checks, page-vs-pipeline arithmetic verification, and headless flow, copy, layout and load checks |
+| **Tests** | 18 build-time invariant checks, page-vs-pipeline arithmetic verification, and headless flow, copy, layout and load checks |
 
 ---
 
@@ -141,11 +153,11 @@ company *and* a product.
 
 The national expansion raised the product taxonomy from 5 products to a multi-category
 tree, which is too many for one screen, so screen 1 became two steps: category, then
-the specific product. **Only 12 of the 27 subcategories in scope are supported.** The
-other 15 are shown, not hidden, each greyed out with the data that is missing — "no
-procurement, tender or RFP data is integrated", "no load, consumption or demand-side
-data is integrated". Two whole categories (Energy & Grid Services, Energy Efficiency &
-Sustainability) have no supported product at all, and say so. Every count in that
+the specific product. **Only 14 of the 28 subcategories in scope are supported.** The
+other 14 are shown, not hidden, each greyed out with the data that is missing — "no
+procurement, tender or RFP data is integrated", "no registry names the facilities
+enrolled in a demand response or VPP programme". One category (Energy Efficiency &
+Sustainability) has no supported product at all, and says so. Every count in that
 sentence is computed from the taxonomy rather than written into the copy, so it cannot
 go stale when the scope changes.
 
@@ -315,28 +327,43 @@ a reader is entitled to know what was thrown away before the ranking was compute
                             ▼
                      profiles.py           plant aggregation + materiality floor,
                                            asset enrichment, company rollup,
-                                           two asset classes, "why now"
+                                           three asset classes, segment split,
+                                           backup detection, "why now"
                             │
                             ▼
                      scoring.py            viability · buying + operating windows
-                                           13 seller profiles · ICP fit
+                                           15 seller profiles · ICP fit
+                                           asset predicates (requires / excludes)
                                            confidence · actions
                             │
                             ▼
-                     build.py ──► selftest.py   16 invariant checks
+                     build.py ──► selftest.py   18 invariant checks
                             │    └► verify_browser_math()
                             ▼
         data/dataset.json          the full scored dataset, inspectable alone
-        app/index.html             shell + app/companies.json   ← published
+        app/index.html             shell + companies.json + details.json  ← published
         app/index.standalone.html  everything inline, opens from disk
 ```
 
 **Design decisions worth calling out:**
 
-- **Two asset classes in one scoring path.** Every asset carries
-  `asset_state ∈ {queued, operating}`. Queued assets are timed by months to commercial
-  operation; operating assets by age in years. One scoring function dispatches on the
-  class, so there is no second model to keep in step with the first.
+- **Three asset classes in one scoring path.** Every asset carries
+  `asset_state ∈ {queued, operating, planned}`. Queued and planned assets are timed by
+  months to commercial operation; operating assets by age in years. One scoring
+  function dispatches on the class, so there is no second model to keep in step with
+  the first. Planned assets are kept distinct from queued ones rather than merged:
+  EIA's planned list is a later-stage, thinner signal than an interconnection queue,
+  and the page says so wherever it names the class.
+- **Sellers that a technology multiplier cannot describe declare an asset predicate.**
+  Backup generation does not sell to a technology — it sells to a *duty*. A profile may
+  name a boolean the asset must carry (`requires: "is_backup"`, set from EIA's prime
+  mover code) or one that disqualifies it (`excludes: "retiring_soon"`, so a
+  maintenance contract is not pitched against a plant with a filed retirement date).
+  An invariant checks every profile that declares one.
+- **The materiality floor is segment-aware.** A 100 MW floor is right for a power
+  producer and wrong for the demand side: it deleted exactly the hospitals, factories
+  and data centres this build set out to find. Energy consumers are kept at 1 MW,
+  EIA's own reporting threshold, and producers still need 100 MW or three plants.
 - **Each seller declares which classes it can sell into.** `asset_states` gates
   addressability *and* the ICP denominator, so an inspection contractor's "share of
   portfolio addressable" is measured against operating plants only, not against a
@@ -359,27 +386,39 @@ a reader is entitled to know what was thrown away before the ranking was compute
 - **One source of truth for the model.** Weights, windows, multipliers and thresholds
   live in `scoring.py` and are *exported* to the page, which renders from those values.
 - **The page does arithmetic, never judgement.** `verify_browser_math()` reproduces the
-  dashboard's own calculation in Python and asserts it matches for all 2,963 companies ×
-  13 seller profiles before anything ships.
+  dashboard's own calculation in Python and asserts it matches for all 4,400 companies ×
+  15 seller profiles before anything ships.
 
 ### Two builds from one template
 
 The published build inlines only the head — taxonomy, counts and the coverage statement,
 40 KB gzipped — and fetches the company records separately. Screen 1 only ever asks what
 you sell, and that question needs none of the company records; waiting for all of them
-first meant **10.6 seconds of blank page** on a throttled phone connection. Measured on
-Slow 4G with 4× CPU throttling and no cache:
+first meant **10.6 seconds of blank page** on a throttled phone connection.
 
-| | Before | After |
-|---|---|---|
-| Transfer before the first question | 2.03 MB | **0.04 MB** |
-| First contentful paint | 440 ms | 380 ms |
-| **First question on screen, clickable** | **10,565 ms** | **439 ms** |
+The records themselves are then split in two, for the same reason one step further in.
+Screens 1 and 2 — pick a category, pick a product, read the twenty accounts — need the
+scores, the capacity phrases and the why-now line. They never touch the draft email,
+the need statement, the score detail or the asset rows; only an opened company page
+does. Those fields are 60% of the payload, so they travel in `details.json`, fetched
+*after* `companies.json` lands rather than beside it: on a phone the two would
+otherwise share one narrow pipe and the account list would wait on prose that is not
+on screen yet. Measured on Slow 4G with 4× CPU throttling and no cache:
 
-The records download while the first question is being read, started by a `preload` hint
-during head parse. If someone picks a product before they land, the screen says
-"Loading 2,963 company records…" rather than spinning. `app/index.standalone.html`
-carries everything inline for offline use and opens from disk with no server.
+| | Original single file | Head split out | Detail split out |
+|---|---|---|---|
+| Transfer before the first question | 2.03 MB | 0.04 MB | **0.04 MB** |
+| First contentful paint | 440 ms | 380 ms | **384 ms** |
+| First question on screen, clickable | 10,565 ms | 439 ms | **474 ms** |
+| **Pick a product → twenty accounts** | — | 11,536 ms | **5,021 ms** |
+| Open an account → company page | — | 78 ms | **104 ms** |
+
+The account detail finishes arriving about 5.8 seconds behind the list, while the list
+is being read. If someone opens a company before it lands, that page says "Loading the
+account detail for *X*…" and renders itself when the file arrives; a state or county
+filter leaves out its scoped line rather than counting from rows it does not yet hold.
+Neither ever shows a number it cannot support. `app/index.standalone.html` carries both
+halves inline for offline use and opens from disk with no server.
 
 ## 6. Data sources
 
@@ -436,19 +475,29 @@ national coverage.
 | Category | Supported products | Not supported |
 |---|---|---|
 | Software & Technology | Grid software · Asset management software · Analytics & forecasting | Cybersecurity · Energy management systems |
-| Equipment & Hardware | Storage hardware · Solar equipment · Wind equipment · Generators & turbines | Transformers & electrical equipment |
+| Equipment & Hardware | Storage hardware · Solar equipment · Wind equipment · Generators & turbines · Transformers & electrical equipment | — |
 | Operations & Maintenance | O&M services · Equipment inspection · Repair & refurbishment | — |
 | Engineering & Construction | EPC services | Electrical engineering · Infrastructure construction |
 | Consulting & Advisory | Interconnection consulting | Energy strategy · Regulatory consulting · Environmental consulting |
-| Energy & Grid Services | *none* | Virtual power plants · Demand response · Microgrids · Energy trading |
+| Energy & Grid Services | Backup generation | Virtual power plants · Demand response · Microgrids · Energy trading |
 | Energy Efficiency | *none* | Energy audits · C&I efficiency · Carbon management |
 
 The seven products the national expansion activated — asset management, inspection,
 repair, analytics, solar equipment, wind equipment, generators — are supported because
 EIA-860M carries the three facts they need: what the asset is, where it is, and how old
-it is. The 18 unsupported ones fail on a missing fact, not on missing effort:
-demand-side products need load data; finance products need capital-structure data;
-consulting products need regulatory and permitting records. Each states its own reason
+it is. The two this phase activated come from fields in that same workbook that the
+build had been discarding: **backup generation** from the prime mover code, which
+identifies engines and combustion turbines held by commercial and industrial sites, and
+**transformers & electrical equipment** from the planned pipeline, since new and
+repowered plant is where that equipment is specified.
+
+The 14 unsupported ones fail on a missing fact, not on missing effort. Demand response
+and VPP products are the clearest case: the companies exist in this data and the
+facilities are named, but **no public registry says which of them are enrolled in a
+programme**, and enrolment is the signal. Inventing a proxy for it would produce a list
+that looks like intent and is not, so those products stay off with the reason stated.
+Energy audits and C&I efficiency need consumption data this build has none of.
+Consulting products need regulatory and permitting records. Each states its own reason
 in the UI.
 
 ### 7.2 Base weights, per product
@@ -470,10 +519,15 @@ size / relevant_projects`:
 | Repair & refurbishment | 20/40/**0**/**0**/25/15 | operating | 15→65 yr |
 | EPC services | 20/30/25/10/10/5 | queued | 12→30 months |
 | Interconnection consulting | 10/35/10/30/5/10 | queued | 30→72 months |
+| Backup generation | 15/30/**0**/**0**/20/35 | operating · planned | operating 10→35 yr · planned 0→36 months |
+| Transformers & electrical equipment | 15/35/25/10/10/5 | queued · planned | 12→42 months |
 
-Queue windows are months before the requested commercial operation date; negative means
-*after* it. Operating windows are the plant's age in years. The bolded zeros are the
-enforced ones described in section 5.
+Queue and planned windows are months before the commercial operation date; negative
+means *after* it. Operating windows are the plant's age in years. The bolded zeros are
+the enforced ones described in section 5. The last two rows also carry an asset
+predicate rather than relying on technology alone: backup generation `requires` an
+asset flagged `is_backup` from its prime mover code, and the six operating-fleet
+service profiles `exclude` assets flagged `retiring_soon`.
 
 **Log scaling throughout:** a developer with 40 projects is not four times the
 opportunity of one with 10, and linear scaling pins a handful of mega-operators at 100
@@ -608,10 +662,10 @@ Four layers. Any build-time failure raises before anything is written.
 
 **1. Page-vs-pipeline arithmetic.** `verify_browser_math()` reproduces the dashboard's
 own score calculation in Python and asserts it matches the authoritative score for all
-**2,963 companies × 13 seller profiles**. Sub-scores are rounded once, before weighting,
+**4,400 companies × 15 seller profiles**. Sub-scores are rounded once, before weighting,
 so a breakdown always sums to the score printed above it.
 
-**2. Dataset invariants** — `pipeline/selftest.py`, 16 checks:
+**2. Dataset invariants** — `pipeline/selftest.py`, 18 checks:
 
 | # | Check |
 |---|---|
@@ -629,8 +683,10 @@ so a breakdown always sums to the score printed above it.
 | 12 | No profile leads with an asset class it does not sell to |
 | 13 | **Operating-only profiles put no weight on components that cannot discriminate** |
 | 14 | The published coverage claim is consistent with the states actually loaded |
-| 15 | The taxonomy is complete and in scope: 12 supported, 15 declared unsupported with a reason, Finance & Insurance absent |
+| 15 | The taxonomy is complete and in scope: 14 supported, 14 declared unsupported with a reason, Finance & Insurance absent |
 | 16 | No published account count exceeds the number of companies in the dataset |
+| 17 | **Every profile that declares an asset predicate has it honoured in its addressable pool** |
+| 18 | **No planned asset duplicates a balancing authority the interconnection queue already covers** |
 
 Invariants 13 and 14 exist to stop reasoning being silently undone. 13 rejects any
 operating-only profile that puts weight on viability or momentum. 14 recomputes the
@@ -666,16 +722,18 @@ measured on emulated Slow 4G with 4× CPU throttling and no cache. Those measure
 drove the split build in section 5.
 
 ```
-Self-test: All 13 seller profiles weight to exactly 100.
-Self-test: All 2963 companies x 13 profiles score within 0-100 on finite numbers.
+Self-test: All 15 seller profiles weight to exactly 100.
+Self-test: All 4400 companies x 15 profiles score within 0-100 on finite numbers.
 Self-test: Every component breakdown re-sums to its own score.
 Self-test: Every recommended action matches the score and confidence it reads.
 Self-test: Addressable pools and lead projects are consistent for every profile.
-Self-test: All 12176 assets are unique and roll up to their company's totals, each class to its own.
+Self-test: All 14469 assets are unique and roll up to their company's totals, each class to its own.
 Self-test: Every asset carries capacity, technology, geography and an addressability mask.
 Self-test: Operating-only profiles put no weight on components that cannot discriminate.
 Self-test: The coverage claim is consistent with the 51 states actually loaded.
-Self-test: Taxonomy is complete: 12 supported, 15 declared unsupported with a stated reason.
+Self-test: Taxonomy is complete: 14 supported, 14 declared unsupported with a stated reason.
+Self-test: Asset predicates are honoured for the 7 profiles that declare one.
+Self-test: No planned asset duplicates a market the queue already covers (ERCO).
 ...
 ```
 
@@ -702,11 +760,11 @@ open app/index.standalone.html          # the dashboard, one self-contained file
 
 **Which file to open.** `app/index.standalone.html` has everything inline and opens
 straight from disk. `app/index.html` is the published build and needs
-`app/companies.json` beside it over HTTP — use `python3 serve.py`, since a browser will
-not let a `file://` page fetch a sibling.
+`app/companies.json` and `app/details.json` beside it over HTTP — use
+`python3 serve.py`, since a browser will not let a `file://` page fetch a sibling.
 
 Build outputs are **not** committed — they are regenerated by `refresh.sh`, and
-committing an 18 MB generated file on every monthly refresh would bloat the history. The
+committing 28 MB of generated files on every monthly refresh would bloat the history. The
 bundled sample CSVs *are* committed, so a fresh clone with no network still produces a
 working dashboard.
 
@@ -743,7 +801,7 @@ Stated plainly, because a scoring tool that hides its limits is worse than no to
    not "building nothing". Regulated utilities are commonly named `<State> Power`, which
    required explicit handling so that "Georgia Power" does not canonicalize to
    "Georgia".
-7. **942 of 2,963 companies are low confidence**, mostly single-asset SPVs whose parent
+7. **1,526 of 4,400 companies are low confidence**, mostly single-asset SPVs whose parent
    is not discoverable from the public filings. Resolving them needs an ownership dataset
    the free sources do not provide — which is why those accounts route to *research and
    enrich* rather than onto a call list.
@@ -778,8 +836,9 @@ pipeline/
   history.py            month-over-month diffing, directional events, attribution
   normalize.py          company-name canonicalization, technology + stage mapping
   profiles.py           plant aggregation, materiality floor, company rollup,
-                        two asset classes, "why now"
-  scoring.py            weights, viability, buying + operating windows, 13 seller
+                        three asset classes, segment split, backup detection,
+                        "why now"
+  scoring.py            weights, viability, buying + operating windows, 15 seller
                         profiles, confidence, actions  ← single source of truth
   outreach.py           seller-facing copy: size phrase, needs paragraph, draft
                         message, buyer titles, and the unsupported-category reasons

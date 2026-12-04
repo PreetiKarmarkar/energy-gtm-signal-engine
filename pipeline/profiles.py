@@ -136,6 +136,22 @@ def build_projects(raw_projects: list, as_of: dt.date, history: dict) -> list:
         project["viability"] = round(viability["value"], 4)
         project["viability_reasons"] = viability["reasons"]
         project["is_new"] = any(e["type"] == "new" for e in record.get("recent_events", []))
+        # Fields the EIA classes carry and the queue does not. ERCOT publishes no
+        # sector, prime mover or retirement date, so these are absent rather than
+        # guessed -- and stated as absent, so the shipped-field check stays honest
+        # about which source knows what.
+        project["sector"] = ""
+        project["segment"] = "unknown"
+        project["segment_label"] = "Sector not reported"
+        project["prime_movers"] = []
+        project["is_backup"] = False
+        project["retire_year"] = None
+        project["months_to_retire"] = None
+        project["retiring_soon"] = False
+        project["planned_year"] = None
+        project["kind"] = None
+        # Every ERCOT queue row is by definition inside ERCOT's balancing authority.
+        project["ba"] = "ERCO"
         projects.append(project)
 
     return projects
@@ -153,6 +169,51 @@ def build_projects(raw_projects: list, as_of: dt.date, history: dict) -> list:
 # share of national capacity survives them so the trade-off stays visible.
 OPERATING_MIN_MW = 100.0
 OPERATING_MIN_PLANTS = 3
+
+# The materiality floor above asks "is this a power producer worth selling to", and
+# for a producer, capacity is the right question: a 2 MW independent generator is not
+# an account. For an energy *consumer* it is the wrong question entirely. A hospital
+# with one 5 MW plant fails both bars and is still a real account for backup
+# generation, microgrids and onsite energy -- what makes it sellable is that it is a
+# large facility, not that it is a large generator.
+#
+# So consumers are held to EIA's own reporting threshold instead. Anything EIA lists
+# is a site of at least 1 MW, which is already a substantial facility.
+CONSUMER_MIN_MW = 1.0
+
+# How near a filed retirement has to be before it changes what can be sold.
+RETIRING_SOON_YEARS = 3
+
+# EIA's sector string says whether the owner is in the business of selling power or
+# is an energy *consumer* that happens to own plant. That distinction is the whole
+# demand side, and it was being thrown away: the pipeline read the sheet and ignored
+# the column. A hospital with a 5 MW plant is not a small IPP.
+_SEGMENTS = (
+    ("electric utility", "utility", "Utility"),
+    ("ipp", "ipp", "Independent power producer"),
+    ("commercial", "commercial", "Commercial facility"),
+    ("industrial", "industrial", "Industrial facility"),
+)
+
+# Reciprocating engines and combustion turbines held by a commercial or industrial
+# site are backup and standby generation. The technology bucket cannot see this --
+# it reads "Gas" or "Oil" either way -- so the prime mover is what identifies the
+# market, and the sector is what says the owner is a facility rather than a producer.
+_BACKUP_PRIME_MOVERS = {"IC", "GT"}
+
+
+def classify_segment(sector: str):
+    """Map an EIA sector string onto (segment key, label). Unknown stays unknown."""
+    low = (sector or "").strip().lower()
+    for needle, key, label in _SEGMENTS:
+        if low.startswith(needle):
+            return key, label
+    return "unknown", "Sector not reported"
+
+
+def is_consumer(segment: str) -> bool:
+    """True where the owner buys energy for its own operations rather than selling it."""
+    return segment in ("commercial", "industrial")
 
 
 def build_operating_assets(generators: list, as_of: dt.date,
@@ -184,11 +245,25 @@ def build_operating_assets(generators: list, as_of: dt.date,
     for key, entry in by_company.items():
         company = entry["company"]
         plant_groups = entry["plants"]
-        company_mw = sum(u["capacity_mw"] for units in plant_groups.values() for u in units)
+        all_units = [u for units in plant_groups.values() for u in units]
+        company_mw = sum(u["capacity_mw"] for u in all_units)
+
+        # Which floor applies depends on what the company is. See CONSUMER_MIN_MW.
+        company_sector_mw = {}
+        for unit in all_units:
+            sec = unit.get("sector") or ""
+            company_sector_mw[sec] = company_sector_mw.get(sec, 0.0) + unit["capacity_mw"]
+        dominant = (max(company_sector_mw, key=company_sector_mw.get)
+                    if company_sector_mw else "")
+        consumer = is_consumer(classify_segment(dominant)[0])
 
         # The materiality floor, applied per company rather than per plant so that a
         # qualifying operator keeps its small sites too.
-        if company_mw < min_mw and len(plant_groups) < min_plants:
+        if consumer:
+            keep = company_mw >= CONSUMER_MIN_MW
+        else:
+            keep = company_mw >= min_mw or len(plant_groups) >= min_plants
+        if not keep:
             dropped_companies += 1
             dropped_mw += company_mw
             continue
@@ -211,6 +286,21 @@ def build_operating_assets(generators: list, as_of: dt.date,
             tech = max(tech_mw, key=tech_mw.get)
 
             first = units[0]
+            # A plant's sector is the sector of the units holding most of its MW,
+            # since a site can mix an industrial CHP unit with a small PV array.
+            sector_mw = {}
+            for unit in units:
+                sec = unit.get("sector") or ""
+                sector_mw[sec] = sector_mw.get(sec, 0.0) + unit["capacity_mw"]
+            sector = max(sector_mw, key=sector_mw.get) if sector_mw else ""
+            segment, segment_label = classify_segment(sector)
+
+            movers = {u.get("prime_mover") for u in units if u.get("prime_mover")}
+            # The earliest filed retirement across the plant's units: the first one
+            # out is what starts the replacement conversation.
+            retire_years = [u["retire_year"] for u in units if u.get("retire_year")]
+            retire_year = min(retire_years) if retire_years else None
+
             assets.append({
                 # Namespaced so it can never collide with an ERCOT INR, and stable
                 # across builds so month-over-month diffing can use it later.
@@ -269,6 +359,25 @@ def build_operating_assets(generators: list, as_of: dt.date,
                     if vintage else "online, vintage not reported",
                 ],
                 "status_raw": first.get("status", ""),
+                "sector": sector,
+                "segment": segment,
+                "segment_label": segment_label,
+                "prime_movers": sorted(movers),
+                # Backup and standby generation: an engine or turbine owned by a
+                # facility, not by a power producer.
+                "is_backup": bool(movers & _BACKUP_PRIME_MOVERS) and is_consumer(segment),
+                "retire_year": retire_year,
+                "months_to_retire": (((retire_year - as_of.year) * 12.0)
+                                     if retire_year else None),
+                # A plant with a filed closure date inside three years is the wrong
+                # place to sell a multi-year service contract, however well its age
+                # scores. For an equipment seller the same date is the opportunity,
+                # so this is a flag each profile reads for itself rather than a
+                # blanket exclusion.
+                "kind": None,
+                "ba": first.get("ba_code") or "",
+                "retiring_soon": bool(retire_year
+                                      and retire_year - as_of.year <= RETIRING_SOON_YEARS),
                 "is_illustrative": bool(first.get("is_illustrative")),
             })
 
@@ -279,6 +388,260 @@ def build_operating_assets(generators: list, as_of: dt.date,
         "kept_mw": round(kept_mw, 1),
         "states": sorted({a["state"] for a in assets if a["state"]}),
     }
+
+
+# ERCOT's queue is integrated at far higher fidelity than EIA's planned sheet: it
+# carries study stage, interconnection agreements and month-over-month movement. So
+# planned rows inside ERCOT's balancing authority are dropped rather than ingested
+# twice under two different identities.
+QUEUE_COVERED_BA = {"ERCO"}
+
+
+def build_planned_assets(planned: list, as_of: dt.date,
+                         skip_ba: set = None) -> dict:
+    """
+    Fold EIA's Planned sheet into one scoreable row per planned plant.
+
+    This is a different kind of evidence from an interconnection queue and is kept
+    as its own asset class. A queue position is a *request*, most of which are
+    withdrawn; a row here has already cleared enough of the process for EIA to call
+    it planned, and its status says how far. That is why its viability comes from a
+    stage ladder rather than being assumed, and why it is never merged into the
+    queue it is not.
+
+    It is also the only national forward-looking evidence the product has. PJM,
+    MISO, CAISO and SPP do not name the interconnecting entity in their queues; EIA
+    names the entity here, which is what makes these rows sellable at all.
+
+    Returns {assets, states, skipped_in_queue_ba}.
+    """
+    skip_ba = QUEUE_COVERED_BA if skip_ba is None else skip_ba
+
+    by_plant = {}
+    skipped = 0
+    for row in planned:
+        if row.get("ba_code") in skip_ba:
+            skipped += 1
+            continue
+        company = canonical_company(row["entity_raw"])
+        plant_key = row.get("plant_id") or row.get("plant_name") or "unknown"
+        key = (company["key"], plant_key)
+        by_plant.setdefault(key, {"company": company, "units": []})["units"].append(row)
+
+    assets = []
+    for (company_key, plant_key), entry in by_plant.items():
+        units = entry["units"]
+        company = entry["company"]
+        capacity = sum(u["capacity_mw"] for u in units)
+        if capacity <= 0:
+            continue
+
+        tech_mw = {}
+        for unit in units:
+            bucket = unit.get("tech_bucket") or "Other"
+            tech_mw[bucket] = tech_mw.get(bucket, 0.0) + unit["capacity_mw"]
+        tech = max(tech_mw, key=tech_mw.get)
+
+        # The plant is as far along as its least advanced unit: a site is not
+        # finished while part of it is still awaiting approval.
+        lead = min(units, key=lambda u: u.get("stage_rank", 0))
+        years = [u["planned_year"] for u in units if u.get("planned_year")]
+        year = max(years) if years else None
+        months = (((year - as_of.year) * 12.0) + (6 - as_of.month)) if year else None
+
+        sector_mw = {}
+        for unit in units:
+            sec = unit.get("sector") or ""
+            sector_mw[sec] = sector_mw.get(sec, 0.0) + unit["capacity_mw"]
+        sector = max(sector_mw, key=sector_mw.get) if sector_mw else ""
+        segment, segment_label = classify_segment(sector)
+        movers = {u.get("prime_mover") for u in units if u.get("prime_mover")}
+
+        first = units[0]
+        assets.append({
+            "inr": "EIAP:%s" % plant_key,
+            "project_name": first.get("plant_name") or ("Plant %s" % plant_key),
+            "entity_raw": first["entity_raw"],
+            "company": company["name"],
+            "company_key": company_key,
+            "rollup_rule": company["rollup_rule"],
+            "asset_state": "planned",
+            "state": first.get("state") or "",
+            "county": first.get("county") or "Unknown",
+            "zone": "",
+            "plant_id": str(plant_key),
+            "capacity_mw": round(capacity, 1),
+            "tech": tech,
+            "tech_mw": {k: round(v, 1) for k, v in tech_mw.items()},
+            "units": len(units),
+            "operating_year": None,
+            "age_years": None,
+            "cod": ("%d-07-01" % year) if year else None,
+            "months_to_cod": months,
+            "planned_year": year,
+            "stage": lead.get("stage", "Planned"),
+            "stage_rank": lead.get("stage_rank", 0),
+            "has_ia": lead.get("stage_rank", 0) >= 2,
+            "ia_signed": None,
+            "fuel_code": "",
+            "tech_code": "",
+            "queue_phase": "",
+            "size_category": "",
+            # One EIA snapshot, so no month-over-month movement here either. Declared
+            # as zero rather than imputed from the ERCOT queue, which is a different
+            # population behaving differently.
+            "events": [],
+            "recent_events": [],
+            "momentum_positive": 0.0,
+            "momentum_negative": 0.0,
+            "delay_count": 0,
+            "delay_days": 0,
+            "commissioned": False,
+            "is_new": False,
+            "viability": lead.get("viability", 0.25),
+            "viability_reasons": [
+                "EIA-860M planned: %s" % lead.get("stage", "stage not stated"),
+                ("%d unit%s, %s MW planned for %s"
+                 % (len(units), "" if len(units) == 1 else "s", _mw(capacity), year))
+                if year else "planned, no operation year filed",
+            ],
+            "status_raw": lead.get("stage", ""),
+            "sector": sector,
+            "segment": segment,
+            "segment_label": segment_label,
+            "prime_movers": sorted(movers),
+            "is_backup": bool(movers & _BACKUP_PRIME_MOVERS) and is_consumer(segment),
+            "retire_year": None,
+            "months_to_retire": None,
+            "retiring_soon": False,
+            "kind": "new_build",
+            "ba": first.get("ba_code") or "",
+            "is_illustrative": bool(first.get("is_illustrative")),
+        })
+
+    return {
+        "assets": assets,
+        "states": sorted({a["state"] for a in assets if a["state"]}),
+        "skipped_in_queue_ba": skipped,
+    }
+
+
+def build_capital_projects(generators: list, as_of: dt.date,
+                           company_keys: set = None) -> list:
+    """
+    Turn filed uprate and repower dates on operating plants into planned projects.
+
+    An operator who has told EIA it will repower a unit in 2028 has made a capital
+    decision with a date on it. Commercially that is a project, not an attribute of
+    an old plant: it is bought ahead of the date, by the same people who buy for a
+    new build. So it is modelled as a planned asset at an existing site rather than
+    as a flag nobody scores.
+
+    `company_keys` restricts output to companies already in the dataset, so a
+    capital project cannot smuggle past the materiality floor an owner that the
+    operating fleet excluded.
+    """
+    by_plant = {}
+    for gen in generators:
+        year = gen.get("uprate_year") or gen.get("repower_year")
+        if not year:
+            continue
+        kind = "uprate" if gen.get("uprate_year") else "repower"
+        company = canonical_company(gen["entity_raw"])
+        if company_keys is not None and company["key"] not in company_keys:
+            continue
+        plant_key = gen.get("plant_id") or gen.get("plant_name") or "unknown"
+        key = (company["key"], plant_key, kind, year)
+        by_plant.setdefault(key, {"company": company, "units": []})["units"].append(gen)
+
+    assets = []
+    for (company_key, plant_key, kind, year), entry in by_plant.items():
+        units = entry["units"]
+        company = entry["company"]
+        # An uprate's scope is the added capacity it filed; a repower's scope is the
+        # plant being rebuilt, which is its existing nameplate.
+        if kind == "uprate":
+            capacity = sum(u.get("uprate_mw") or 0.0 for u in units)
+        else:
+            capacity = sum(u["capacity_mw"] for u in units)
+        if capacity <= 0:
+            continue
+
+        tech_mw = {}
+        for unit in units:
+            bucket = unit.get("tech_bucket") or "Other"
+            tech_mw[bucket] = tech_mw.get(bucket, 0.0) + unit["capacity_mw"]
+        tech = max(tech_mw, key=tech_mw.get)
+
+        months = ((year - as_of.year) * 12.0) + (6 - as_of.month)
+        first = units[0]
+        sector = first.get("sector") or ""
+        segment, segment_label = classify_segment(sector)
+        movers = {u.get("prime_mover") for u in units if u.get("prime_mover")}
+        label = "Uprate" if kind == "uprate" else "Repower"
+
+        assets.append({
+            "inr": "EIAC:%s:%s:%d" % (plant_key, kind, year),
+            "project_name": "%s - %s %d" % (
+                first.get("plant_name") or ("Plant %s" % plant_key), label, year),
+            "entity_raw": first["entity_raw"],
+            "company": company["name"],
+            "company_key": company_key,
+            "rollup_rule": company["rollup_rule"],
+            "asset_state": "planned",
+            "state": first.get("state") or "",
+            "county": first.get("county") or "Unknown",
+            "zone": "",
+            "plant_id": str(plant_key),
+            "capacity_mw": round(capacity, 1),
+            "tech": tech,
+            "tech_mw": {k: round(v, 1) for k, v in tech_mw.items()},
+            "units": len(units),
+            "operating_year": None,
+            "age_years": None,
+            "cod": "%d-07-01" % year,
+            "months_to_cod": months,
+            "planned_year": year,
+            "stage": "%s filed for %d" % (label, year),
+            # A filed modification at a plant that already exists and already has an
+            # interconnection sits above "approvals received" and below a site under
+            # construction: the site is real, the work is not started.
+            "stage_rank": 3,
+            "has_ia": True,
+            "ia_signed": None,
+            "fuel_code": "",
+            "tech_code": "",
+            "queue_phase": "",
+            "size_category": "",
+            "events": [],
+            "recent_events": [],
+            "momentum_positive": 0.0,
+            "momentum_negative": 0.0,
+            "delay_count": 0,
+            "delay_days": 0,
+            "commissioned": False,
+            "is_new": False,
+            # The plant exists and the modification is on a federal filing, so the
+            # only open question is whether the work happens on time.
+            "viability": 0.85,
+            "viability_reasons": [
+                "%s filed with EIA for %d at an operating plant" % (label, year),
+                "site, interconnection and operator already in place",
+            ],
+            "status_raw": label,
+            "sector": sector,
+            "segment": segment,
+            "segment_label": segment_label,
+            "prime_movers": sorted(movers),
+            "is_backup": bool(movers & _BACKUP_PRIME_MOVERS) and is_consumer(segment),
+            "retire_year": None,
+            "months_to_retire": None,
+            "retiring_soon": False,
+            "kind": kind,
+            "ba": first.get("ba_code") or "",
+            "is_illustrative": bool(first.get("is_illustrative")),
+        })
+    return assets
 
 
 def build_fleet_index(generators: list) -> dict:
@@ -338,10 +701,13 @@ def build_company_profiles(projects: list, fleet_index: dict, history: dict) -> 
 
     profiles = []
     for key, rows in grouped.items():
-        # Keep the two classes apart. Every "queue" aggregate below is computed over
-        # queued rows only, so its meaning is unchanged from the single-source build.
-        queued = [r for r in rows if r.get("asset_state") != "operating"]
+        # Keep the three classes apart. Every "queue" aggregate below is computed
+        # over ERCOT queue rows only, so its meaning is unchanged from the
+        # single-source build. Matching on "queued" rather than "not operating" is
+        # what keeps EIA's planned pipeline out of figures that say "queue".
+        queued = [r for r in rows if r.get("asset_state", "queued") == "queued"]
         operating = [r for r in rows if r.get("asset_state") == "operating"]
+        planned = [r for r in rows if r.get("asset_state") == "planned"]
 
         total_mw = sum(r["capacity_mw"] for r in queued)
         tech_mw = {}
@@ -375,6 +741,26 @@ def build_company_profiles(projects: list, fleet_index: dict, history: dict) -> 
         op_ages = [r["age_years"] for r in operating if r.get("age_years") is not None]
         op_mw = sum(r["capacity_mw"] for r in operating)
 
+        planned_mw = sum(r["capacity_mw"] for r in planned)
+        planned_tech_mw = {}
+        for r in planned:
+            planned_tech_mw[r["tech"]] = planned_tech_mw.get(r["tech"], 0.0) + r["capacity_mw"]
+        planned_years = [r["planned_year"] for r in planned if r.get("planned_year")]
+
+        # What the company is to a seller: a producer of power, or a facility that
+        # consumes it and happens to own plant. The segment holding most of the
+        # company's megawatts is the headline; the full set is kept beside it,
+        # because a few owners genuinely straddle.
+        segment_mw = {}
+        for r in rows:
+            seg = r.get("segment") or "unknown"
+            segment_mw[seg] = segment_mw.get(seg, 0.0) + r["capacity_mw"]
+        segment = max(segment_mw, key=segment_mw.get) if segment_mw else "unknown"
+        segments = sorted(segment_mw)
+
+        retiring = [r for r in operating if r.get("retire_year")]
+        backup = [r for r in rows if r.get("is_backup")]
+
         fleet = fleet_index.get(key)
 
         profiles.append({
@@ -394,6 +780,27 @@ def build_company_profiles(projects: list, fleet_index: dict, history: dict) -> 
             "newest_plant_year": max(op_years) if op_years else None,
             "mean_plant_age": (round(sum(op_ages) / len(op_ages), 1)
                                if op_ages else None),
+            # EIA's own forward pipeline, in its own fields. Never added to the
+            # queue totals: the two are different evidence about different things.
+            "planned_mw": round(planned_mw, 1),
+            "planned_assets": len(planned),
+            "planned_tech_mw": {k: round(v, 1) for k, v in planned_tech_mw.items()},
+            "earliest_planned_year": min(planned_years) if planned_years else None,
+            "capital_projects": sum(1 for r in planned
+                                    if r.get("kind") in ("uprate", "repower")),
+            # Demand side: what this company is, and the two facts that make it
+            # sellable to the grid-services and backup markets.
+            "segment": segment,
+            "segments": segments,
+            "segment_label": next((r.get("segment_label") for r in rows
+                                   if r.get("segment") == segment), "Sector not reported"),
+            "is_consumer": is_consumer(segment),
+            "backup_assets": len(backup),
+            "backup_mw": round(sum(r["capacity_mw"] for r in backup), 1),
+            "retiring_plants": len(retiring),
+            "retiring_mw": round(sum(r["capacity_mw"] for r in retiring), 1),
+            "earliest_retirement": (min(r["retire_year"] for r in retiring)
+                                    if retiring else None),
             "asset_classes": sorted({r.get("asset_state", "queued") for r in rows}),
             "states": states,
             "counties": counties,
@@ -428,7 +835,8 @@ def build_company_profiles(projects: list, fleet_index: dict, history: dict) -> 
 
     # Sorted by everything the company has in play, since an operating-only owner has
     # no queued megawatts at all and would otherwise sort last regardless of size.
-    profiles.sort(key=lambda p: -(p["total_queue_mw"] + p["operating_mw"]))
+    profiles.sort(key=lambda p: -(p["total_queue_mw"] + p["operating_mw"]
+                                  + p["planned_mw"]))
     return profiles
 
 
@@ -471,7 +879,9 @@ def build_why_now(profile: dict, scored: dict, as_of: dt.date) -> str:
     # wording below reported a plant that has been generating since 2008 as "past its
     # requested Q1 2008 online date" -- which reads as a four-year-late project rather
     # than an eighteen-year-old asset, and is the opposite of the opportunity.
-    operating = driver.get("asset_state") == "operating"
+    asset_state = driver.get("asset_state", "queued")
+    operating = asset_state == "operating"
+    planned = asset_state == "planned"
     where = driver["county"] + " County"
     if driver.get("state"):
         where += ", " + driver["state"]
@@ -486,6 +896,22 @@ def build_why_now(profile: dict, scored: dict, as_of: dt.date) -> str:
             lead += ", has been running since %d" % driver["operating_year"]
             if age:
                 lead += " (%d year%s)" % (age, "" if age == 1 else "s")
+    elif planned:
+        # EIA's planned pipeline, which is not a queue position. The stage is what
+        # EIA itself filed, so it is quoted rather than translated into queue
+        # language that would overstate how far along the project is.
+        kind = driver.get("kind") or "new_build"
+        if kind in ("uprate", "repower"):
+            lead = "%s has filed to %s %s at %s in %s" % (
+                profile["company"], kind,
+                _mw(driver["capacity_mw"]) + " of " + driver["tech"].lower(),
+                driver["project_name"].rsplit(" - ", 1)[0], where)
+        else:
+            lead = "%s, a %s %s project in %s" % (
+                driver["project_name"], _mw(driver["capacity_mw"]),
+                driver["tech"].lower(), where)
+        if driver.get("planned_year"):
+            lead += ", is planned for %d" % driver["planned_year"]
     else:
         lead = "%s, a %s %s project in %s" % (
             driver["project_name"], _mw(driver["capacity_mw"]),
@@ -508,6 +934,16 @@ def build_why_now(profile: dict, scored: dict, as_of: dt.date) -> str:
                             % (_spell(profile["operating_plants"]).lower() + " plants"))
         if profile.get("oldest_plant_year"):
             evidence.append("their fleet goes back to %d" % profile["oldest_plant_year"])
+        # A filed closure date is the hardest dated signal an operating plant has,
+        # and it points in opposite directions depending on what is being sold. It
+        # is stated plainly either way rather than spun.
+        if driver.get("retire_year"):
+            evidence.append("it is filed to retire in %d" % driver["retire_year"])
+    elif planned:
+        evidence.append("EIA records it as %s" % driver["stage"].lower())
+        if profile.get("planned_assets", 0) > 1:
+            evidence.append("it is one of %s they have planned"
+                            % (_spell(profile["planned_assets"]).lower() + " assets"))
     else:
         if driver["stage"] == "IA signed":
             evidence.append("its interconnection agreement is signed")
@@ -534,10 +970,10 @@ def build_why_now(profile: dict, scored: dict, as_of: dt.date) -> str:
 
     # Portfolio context, in addressable terms rather than headline MW.
     if addressable > 1:
+        noun = ("operating plants" if operating
+                else "planned assets" if planned else "projects in the queue")
         sentence += " They have %s addressable %s totaling %s." % (
-            _spell(addressable).lower(),
-            "operating plants" if operating else "projects in the queue",
-            _mw(addressable_mw))
+            _spell(addressable).lower(), noun, _mw(addressable_mw))
 
     # Directional momentum, only where the report history confirms it, and only for
     # the queue: a single EIA snapshot shows no movement for an operating plant.
