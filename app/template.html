@@ -713,8 +713,12 @@ function renderSell(groupKey) {
             '<span class="tag-off">no data</span></div>' +
             '<div class="d">' + esc(g.blurb) + "</div></div>").join("") +
         "</div>" +
-        '<p class="sub" style="margin-top:28px">Three of the eight categories have no ' +
-          "supported product, and eighteen of the thirty subcategories cannot be " +
+        '<p class="sub" style="margin-top:28px">' + n0(sc.unsupported_groups.length) +
+          " of the " + n0(sc.groups.length + sc.unsupported_groups.length) +
+          " categories have no supported product, and " +
+          n0(sc.unsupported_sellers.length) + " of the " +
+          n0(sc.card_order.length + sc.unsupported_sellers.length) +
+          " subcategories cannot be " +
           "served from the integrated data. They are listed rather than hidden, each " +
           "with the data that is missing.</p>" +
       "</div>";

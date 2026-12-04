@@ -182,12 +182,6 @@ UNSUPPORTED_SELLERS = [
             "sources."},
     {"group": "grid_services", "label": "Energy trading & optimization",
      "why": "Needs market price, settlement and position data; none ingested."},
-    {"group": "finance", "label": "Project financing",
-     "why": "Needs capital structure and financing status; not published in queues."},
-    {"group": "finance", "label": "Infrastructure investment",
-     "why": "Needs capital structure and financing status; not published in queues."},
-    {"group": "finance", "label": "Energy insurance",
-     "why": "Needs coverage, loss and risk data; not public at project level."},
     {"group": "efficiency", "label": "Energy audits",
      "why": "The buyer is a commercial or industrial facility, absent from this data."},
     {"group": "efficiency", "label": "C&I energy efficiency",
@@ -197,13 +191,15 @@ UNSUPPORTED_SELLERS = [
 ]
 
 # Groups that exist in the taxonomy but have no supported subcategory at all. Named so
-# the first screen can show them rather than quietly omit two of the eight groups the
-# brief asked for.
+# the first screen can show them rather than quietly omit them.
+#
+# Finance & Insurance is deliberately absent from the taxonomy entirely, not listed
+# here as unsupported: it was removed from the product's scope, which is a different
+# statement from "we lack the data for it". Nothing on screen should imply we intend
+# to serve it later.
 UNSUPPORTED_GROUPS = [
     {"key": "grid_services", "label": "Energy & Grid Services",
      "blurb": "No company-level buyer in any integrated source."},
-    {"key": "finance", "label": "Finance & Insurance",
-     "blurb": "Capital structure and risk data are not published per project."},
     {"key": "efficiency", "label": "Energy Efficiency & Sustainability",
      "blurb": "The buyer is a commercial or industrial facility, not a generator."},
 ]

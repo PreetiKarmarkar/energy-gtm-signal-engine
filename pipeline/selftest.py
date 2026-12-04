@@ -323,9 +323,17 @@ def run(dataset: dict) -> list:
             raise SelfTestError("group lists %r, which is not a scoring profile" % key)
     supported = len(scoring_block["card_order"])
     unsupported = len(scoring_block["unsupported_sellers"])
-    if supported + unsupported != 30:
-        raise SelfTestError("taxonomy covers %d subcategories, not the 30 specified"
+    # The taxonomy began as 30 subcategories across 8 categories. Finance & Insurance
+    # and its 3 subcategories were removed from the product's scope -- a decision, not
+    # a data gap -- leaving 27 across 7. The number is pinned so a subcategory cannot
+    # be dropped silently: changing it should take a deliberate edit here.
+    if supported + unsupported != 27:
+        raise SelfTestError("taxonomy covers %d subcategories, not the 27 in scope"
                             % (supported + unsupported))
+    if any(g["key"] == "finance" for g in scoring_block["groups"]) or \
+            any(u["group"] == "finance" for u in scoring_block["unsupported_sellers"]):
+        raise SelfTestError("Finance & Insurance was removed from scope but is still "
+                            "in the taxonomy")
     for entry in scoring_block["unsupported_sellers"]:
         if not entry.get("why", "").strip():
             raise SelfTestError("unsupported category %r ships without a reason, which "

@@ -63,7 +63,7 @@ buying intent, because its sources contain none.
 | **Operating assets** | 10,479 plants · 1,357,487 MW · **51 states and DC** · 1,370 counties |
 | **Development projects** | 1,697 active · 450,045 MW · **Texas only** (ERCOT) |
 | **Companies** | 2,963 — 1,788 operate plants, 1,232 hold queue positions, 57 do both |
-| **Products supported** | 12 of 30 subcategories, in 5 of 8 categories. The other 18 are listed in the UI with the data that is missing |
+| **Products supported** | 12 of 27 subcategories, in 5 of 7 categories. The other 15 are listed in the UI with the data that is missing |
 | **Stack** | Python 3.9 standard library + `openpyxl`; dependency-free HTML app, no framework |
 | **Interface** | What you sell → what you sell exactly → your top 20 accounts → one company |
 | **Tests** | 16 build-time invariant checks, page-vs-pipeline arithmetic verification, and headless flow, copy, layout and load checks |
@@ -139,13 +139,20 @@ Nothing but the question and the categories. Nothing downstream means anything u
 is answered: "best account" is not a property of a company, it is a property of a
 company *and* a product.
 
-The national expansion raised the product taxonomy from 5 products to 30 subcategories
-across 8 categories, which is too many for one screen, so screen 1 became two steps:
-category, then the specific product. **Only 12 of the 30 are supported.** The other 18
-are shown, not hidden, each greyed out with the data that is missing — "no procurement,
-tender or RFP data is integrated", "no load, consumption or demand-side data is
-integrated". Three whole categories (Energy & Grid Services, Finance & Insurance,
-Energy Efficiency & Sustainability) have no supported product at all, and say so.
+The national expansion raised the product taxonomy from 5 products to a multi-category
+tree, which is too many for one screen, so screen 1 became two steps: category, then
+the specific product. **Only 12 of the 27 subcategories in scope are supported.** The
+other 15 are shown, not hidden, each greyed out with the data that is missing — "no
+procurement, tender or RFP data is integrated", "no load, consumption or demand-side
+data is integrated". Two whole categories (Energy & Grid Services, Energy Efficiency &
+Sustainability) have no supported product at all, and say so. Every count in that
+sentence is computed from the taxonomy rather than written into the copy, so it cannot
+go stale when the scope changes.
+
+Finance & Insurance was removed from the product's scope and is absent from the
+taxonomy entirely, rather than listed as unsupported — a scope decision is a different
+statement from a data gap, and nothing on screen should imply we intend to serve it
+later. A self-test invariant fails the build if it reappears.
 
 ![Choosing the product within a category](docs/01b-what-product.png)
 
@@ -434,7 +441,6 @@ national coverage.
 | Engineering & Construction | EPC services | Electrical engineering · Infrastructure construction |
 | Consulting & Advisory | Interconnection consulting | Energy strategy · Regulatory consulting · Environmental consulting |
 | Energy & Grid Services | *none* | Virtual power plants · Demand response · Microgrids · Energy trading |
-| Finance & Insurance | *none* | Project financing · Infrastructure investment · Energy insurance |
 | Energy Efficiency | *none* | Energy audits · C&I efficiency · Carbon management |
 
 The seven products the national expansion activated — asset management, inspection,
@@ -623,7 +629,7 @@ so a breakdown always sums to the score printed above it.
 | 12 | No profile leads with an asset class it does not sell to |
 | 13 | **Operating-only profiles put no weight on components that cannot discriminate** |
 | 14 | The published coverage claim is consistent with the states actually loaded |
-| 15 | The taxonomy is complete: 12 supported, 18 declared unsupported with a reason |
+| 15 | The taxonomy is complete and in scope: 12 supported, 15 declared unsupported with a reason, Finance & Insurance absent |
 | 16 | No published account count exceeds the number of companies in the dataset |
 
 Invariants 13 and 14 exist to stop reasoning being silently undone. 13 rejects any
@@ -669,7 +675,7 @@ Self-test: All 12176 assets are unique and roll up to their company's totals, ea
 Self-test: Every asset carries capacity, technology, geography and an addressability mask.
 Self-test: Operating-only profiles put no weight on components that cannot discriminate.
 Self-test: The coverage claim is consistent with the 51 states actually loaded.
-Self-test: Taxonomy is complete: 12 supported, 18 declared unsupported with a stated reason.
+Self-test: Taxonomy is complete: 12 supported, 15 declared unsupported with a stated reason.
 ...
 ```
 
@@ -749,7 +755,7 @@ Stated plainly, because a scoring tool that hides its limits is worse than no to
    treated as active.
 10. **Momentum sees four reports, not a full history.** Enough to tell a one-off slip
     from a repeated delay; not enough to estimate a lifetime withdrawal rate.
-11. **18 of 30 product subcategories are unsupported** and are shown as such. This is a
+11. **15 of the 27 product subcategories in scope are unsupported** and are shown as such. This is a
     stated limit rather than a hidden one, but it is still a limit: most of the energy
     buying market is not addressable from these two sources.
 12. **The tailored pitch is written for 5,536 of 14,397 recommended pairs** (section
@@ -784,6 +790,9 @@ pipeline/
 data/sample/            bundled fallbacks (ERCOT: real snapshot · EIA: Texas subset)
 docs/EXPANSION-PLAN.md  national expansion strategy: source feasibility, seller
                         mapping, architecture, roadmap, trade-offs
+docs/DEMAND-SIDE-FEASIBILITY.md
+                        demand-side assessment: C&I consumers, grid services and
+                        efficiency -- sources verified, rejected and sequenced
 docs/                   dashboard screenshots used in this README
 app/template.html       the app, with markers where the data is spliced in
 refresh.sh              pull the latest reports and rebuild
