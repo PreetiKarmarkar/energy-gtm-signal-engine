@@ -183,12 +183,14 @@ The de-duplication matters as much as the aggregation: summing three products' c
 would have read as more accounts than the category holds, the same error the taxonomy
 build caught on screen 1 in an earlier phase.
 
-A Texas map sits above the list, one dot per project in the ERCOT interconnection
-queue, sized by megawatt and colored by technology, at its county centroid (the data
-has no finer-grained coordinate). It is the same map regardless of the category on
-screen — any seller's accounts may hold queued projects — so it answers "where is
-this market concentrated" once rather than once per category. Clicking a county
-filters the list below to it; hovering a dot names the project.
+A Texas map sits beside the list, every county shaded by the total MW of queued
+projects relevant to the current top 20 accounts — the same relevance test the
+"Relevant capacity" column already applies, just summed by county. One hue in five
+steps, light to dark; a county with no relevant project stays a flat neutral rather
+than the lightest shade of the scale, so "nothing here" reads as a different thing
+from "a little here." The five darkest counties are labeled by name on the map
+itself. Clicking a county filters the list below to it, and clicking it again clears
+the filter; hovering shows the county's name, total MW and company count.
 
 The specific product becomes an **optional filter**, not a gate — a row of chips above
 the list narrows the same ranking rather than asking a second question:
@@ -456,9 +458,9 @@ halves inline for offline use and opens from disk with no server.
 | Queue | [ERCOT GIS Report](https://www.ercot.com/gridinfo/resource) | Projects, entity, county, MW, fuel/technology, requested COD, study phase, IA date | Texas | ✅ |
 | Outcomes | Same ERCOT workbook — Inactive, Cancellation, Commissioning sheets | Viability evidence and attributable outcomes | Texas | ✅ |
 | History | Previous 3 GIS Reports | Directional month-over-month momentum | Texas | ✅ |
-| Geography | [US Census Bureau, 2023 Gazetteer Files](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | County centroid (`pipeline/sources/tx_geo.py`), for the account-list map only | Texas, 254 counties | — |
+| Geography | [us-atlas `counties-10m`](https://github.com/topojson/us-atlas), built from the US Census Bureau's cartographic boundary files | County outlines baked into `app/template.html` as `TX_COUNTY_PATH`, for the account-list map only | Texas, 254 counties | — |
 
-The Gazetteer file places a dot; it never scores one. It carries no capacity, company
+The boundary file draws a shape; it never scores one. It carries no capacity, company
 or timing fact and plays no part in `scoring.py` — it is why that row has no update
 cadence to report.
 
@@ -869,7 +871,6 @@ pipeline/
   sources/
     eia_860.py          EIA-860M index walk, download, national parse, sample I/O
     ercot_queue.py      MIS discovery, download, queue + outcome sheet parsing
-    tx_geo.py           TX county centroids (US Census Gazetteer), map display only
   history.py            month-over-month diffing, directional events, attribution
   normalize.py          company-name canonicalization, technology + stage mapping
   profiles.py           plant aggregation, materiality floor, company rollup,

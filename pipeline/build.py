@@ -33,7 +33,6 @@ from . import profiles as profiles_mod
 from . import outreach
 from . import scoring
 from .sources import eia_860, ercot_queue
-from .sources.tx_geo import TX_COUNTY_CENTROID
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ERCOT_SAMPLE = os.path.join(ROOT, "data", "sample", "ercot_gis_sample.csv")
@@ -712,37 +711,6 @@ def build(allow_network: bool = True, freeze_sample: bool = False,
         "technologies": sorted(set(tech_totals) | set(operating_tech_totals)),
         "companies": companies,
     }
-
-    # A flat, map-ready slice of the ERCOT interconnection queue: one row per TX
-    # queued project, carrying only what the account-list map draws. Built at the
-    # dataset level (not per company) so screen 2 can paint it from the small inline
-    # payload immediately, rather than waiting on the company-record files, which
-    # carry the full project list but arrive later and only for whichever company
-    # the user opens. County, not project, is the join key to the centroid table:
-    # the data has no project-level coordinate, so every project in a county plots
-    # at that county's centroid.
-    queue_map = []
-    skipped_counties = set()
-    for company in companies:
-        for p in company.get("projects", []):
-            if p.get("asset_state") != "queued" or p.get("state") != "TX":
-                continue
-            centroid = TX_COUNTY_CENTROID.get(p["county"])
-            if not centroid:
-                skipped_counties.add(p["county"])
-                continue
-            queue_map.append({
-                "company": company["company"], "county": p["county"],
-                "lat": centroid[0], "lon": centroid[1],
-                "tech": p["tech"], "mw": p["capacity_mw"], "cod": p.get("cod"),
-                "stage": p.get("stage"), "project": p["project_name"],
-            })
-    if skipped_counties:
-        raise RuntimeError("no centroid for TX counties in the queue: %s"
-                           % sorted(skipped_counties))
-    dataset["tx_queue_map"] = queue_map
-    log.append("Texas map: plotted %d queued projects across %d counties."
-               % (len(queue_map), len({r["county"] for r in queue_map})))
 
     verify_browser_math(dataset)
     log.append("Verified page-side score arithmetic matches Python for all %d companies "
