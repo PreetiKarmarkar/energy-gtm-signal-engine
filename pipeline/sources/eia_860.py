@@ -7,16 +7,25 @@ exactly the fields this app needs — owner (Entity Name), plant, nameplate capa
 technology, status, and state — in one sheet, where the annual EIA-860 release spreads
 them across a multi-file zip.
 
-We use it for one job: show what each company already operates, so a seller can tell a
-first-time ERCOT entrant apart from an incumbent growing its fleet.
+It does two jobs:
+
+  1. Enrichment. Show what a queue company already operates, so a seller can tell a
+     first-time ERCOT entrant apart from an incumbent growing its fleet.
+  2. Coverage. EIA-860M reports every operating generator in the United States with a
+     named owner, so it is a company source in its own right, not only a join. That is
+     what takes this product beyond one state: the operating fleet is national, and an
+     operating asset is a different buying opportunity from a queued project.
 
 Source: https://www.eia.gov/electricity/data/eia860m/
 
 NOTE ON REACHABILITY
-    EIA's CDN serves an HTML landing page instead of the workbook to some
-    non-browser clients. When that happens this module falls back to the bundled
-    sample file, and the app labels every existing-fleet number as sample data. The
-    live parser below is the real thing and runs whenever EIA answers with a workbook.
+    EIA's index advertises workbook months it has not released yet. A request for one
+    of those answers with HTTP 200 and a redirect to EIA's Electricity landing page
+    rather than a 404, so the magic bytes are the only reliable test. find_workbook_
+    candidates() returns the index newest-first and load() walks it until a response
+    is really an .xlsx, recording the announced-but-unpublished months it skipped.
+    Only if every candidate fails does this module fall back to the bundled sample,
+    which is Texas-only -- so a sample build must not claim national coverage.
 """
 
 from __future__ import annotations
@@ -159,6 +168,15 @@ def download_workbook(url: str, dest_path: str, timeout: int = 180) -> str:
 # --------------------------------------------------------------------------- parse
 
 
+def _year(value):
+    """EIA writes the operating year as a number, a float, or occasionally blank."""
+    try:
+        year = int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return None
+    return year if 1880 <= year <= 2100 else None
+
+
 def _norm_header(value) -> str:
     if value is None:
         return ""
@@ -181,8 +199,14 @@ def _find_header_row(sheet, max_scan: int = 12):
     raise RuntimeError("could not locate header row in EIA sheet %r" % sheet.title)
 
 
-def parse_workbook(path: str, state: str = "TX") -> list:
-    """Parse an EIA-860M workbook into a list of operating-generator dicts for one state."""
+def parse_workbook(path: str, state: str = None) -> list:
+    """
+    Parse an EIA-860M workbook into operating-generator dicts.
+
+    `state` filters to one two-letter state code; the default of None keeps every
+    state, which is the whole point of the national build. The parameter is retained
+    because the sample-freezing path and the tests still use it.
+    """
     import openpyxl
 
     workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -231,6 +255,11 @@ def parse_workbook(path: str, state: str = "TX") -> list:
                 "technology": technology,
                 "tech_bucket": bucket_technology(technology),
                 "status": " ".join(str(cell("status") or "").split()),
+                # Operating year drives the only timing signal an operating asset has.
+                # A queued project is timed by months to commercial operation; a plant
+                # that is already running is timed by how old it is, which is what
+                # decides when maintenance, refurbishment and recontracting are bought.
+                "operating_year": _year(cell("operating_year")),
                 "is_illustrative": False,
             }
         )
@@ -250,6 +279,7 @@ _SAMPLE_FIELDS = [
     "technology",
     "tech_bucket",
     "status",
+    "operating_year",
     "is_illustrative",
 ]
 
@@ -296,6 +326,7 @@ def read_sample(path: str) -> dict:
                 "tech_bucket": row.get("tech_bucket")
                 or bucket_technology(row.get("technology", "")),
                 "status": row.get("status", "Operating"),
+                "operating_year": _year(row.get("operating_year")),
                 # The bundled sample is illustrative, not a real EIA extract. This flag
                 # is what drives the "sample" badges in the UI.
                 "is_illustrative": str(row.get("is_illustrative", "")).strip().lower()
@@ -309,11 +340,14 @@ def read_sample(path: str) -> dict:
 
 
 def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = True,
-         state: str = "TX") -> dict:
+         state: str = None) -> dict:
     """
     Load the EIA operating fleet, preferring live data and falling back to the sample.
 
-    Returns {generators, is_sample, label, note}.
+    `state` of None loads every state. Returns {generators, is_sample, label, note,
+    states}, where `states` is the sorted list of state codes actually present in the
+    rows loaded -- computed from the data rather than assumed, so a fallback to the
+    Texas-only bundled sample cannot be reported as national coverage.
     """
     if allow_network:
         skipped = []
@@ -333,8 +367,9 @@ def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = Tr
                 generators = parse_workbook(path, state=state)
                 if not generators:
                     raise RuntimeError(
-                        "parsed 0 %s generators from live EIA workbook" % state)
-                note = "Live pull from EIA-860M."
+                        "parsed 0 %s generators from live EIA workbook"
+                        % (state or "US"))
+                note = "Live pull from EIA-860M, all states."
                 if skipped:
                     note += (" %s announced on the index but not published yet."
                              % ", ".join(skipped))
@@ -343,6 +378,7 @@ def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = Tr
                     "is_sample": False,
                     "label": found["name"],
                     "note": note,
+                    "states": sorted({g["state"] for g in generators if g["state"]}),
                 }
             raise RuntimeError(
                 "no published EIA-860M workbook among the newest %d announced (%s)"
@@ -353,9 +389,14 @@ def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = Tr
         fallback_reason = "network disabled (--offline)"
 
     sample = read_sample(sample_path)
+    states = sorted({g["state"] for g in sample["generators"] if g["state"]})
     return {
         "generators": sample["generators"],
         "is_sample": True,
         "label": sample["label"],
-        "note": "EIA unreachable, using bundled sample (%s)." % fallback_reason,
+        # Say the scope out loud. The bundled sample is Texas-only, so a build that
+        # lands here covers one state and the UI has to say so.
+        "note": ("EIA unreachable, using bundled sample covering %s (%s)."
+                 % (", ".join(states) or "no state", fallback_reason)),
+        "states": states,
     }

@@ -77,8 +77,27 @@ def clean_name(raw: str) -> str:
 # one of these (or on a very short fragment) is refused and the fuller name is kept.
 _NOT_AN_IDENTITY = {
     "clean", "green", "renewable", "renewables", "energy", "power", "solar", "wind",
-    "storage", "battery", "electric", "generation", "grid", "new", "the", "texas",
+    "storage", "battery", "electric", "generation", "grid", "new", "the",
     "american", "national", "united", "global", "first", "next", "one", "project",
+    # Geography is not an identity either, and on a national dataset this matters far
+    # more than it did on ERCOT alone. Regulated utilities are routinely named
+    # "<State> Power" or "<State> Electric", so stripping the trailing descriptor
+    # turns "Georgia Power" into "Georgia" -- a name no seller can act on, and one
+    # that would collide with every other company starting the same way. Refusing the
+    # strip keeps the brand intact.
+    "alabama", "alaska", "arizona", "arkansas", "california", "colorado",
+    "connecticut", "delaware", "florida", "georgia", "hawaii", "idaho", "illinois",
+    "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland",
+    "massachusetts", "michigan", "minnesota", "mississippi", "missouri", "montana",
+    "nebraska", "nevada", "hampshire", "jersey", "mexico", "york", "carolina",
+    "dakota", "ohio", "oklahoma", "oregon", "pennsylvania", "rhode", "island",
+    "tennessee", "texas", "utah", "vermont", "virginia", "washington", "wisconsin",
+    "wyoming", "columbia", "puerto", "rico",
+    # Directional and regional words that behave the same way: "Southern Power" and
+    # "Southern Company" would otherwise both reduce to "southern" and merge.
+    "north", "south", "east", "west", "northern", "southern", "eastern", "western",
+    "central", "upper", "lower", "gulf", "coast", "coastal", "valley", "river",
+    "mountain", "lake", "city", "county", "municipal", "public", "rural",
 }
 
 
@@ -193,13 +212,26 @@ _DISPLAY_FIXES = {
 }
 
 
+# Short tokens that are ordinary words rather than acronyms. Without this, the
+# "uppercase anything three letters or shorter" rule that correctly renders AEP and
+# NRG also renders "South Carolina Electric & Gas" as "Electric GAS". Utility names
+# are full of short real words, so on a national dataset the rule needs an exception
+# list rather than a cleverer guess.
+_SHORT_WORDS = {
+    "the", "and", "of", "for", "at", "on", "in", "to", "by",
+    "gas", "oil", "sun", "air", "bay", "dam", "run", "big", "new", "mid", "old",
+    "red", "oak", "elk", "ash", "fox", "ice", "key", "bar", "box", "hot", "dry",
+    "two", "six", "ten", "one", "san", "las", "los", "rio", "del", "de", "la", "el",
+}
+
+
 def _titleize(cleaned: str) -> str:
     """Turn a cleaned key back into a presentable display name."""
     if cleaned in _DISPLAY_FIXES:
         return _DISPLAY_FIXES[cleaned]
     words = []
     for word in cleaned.split():
-        if len(word) <= 3 and word not in ("the", "and", "of", "for"):
+        if len(word) <= 3 and word not in _SHORT_WORDS:
             words.append(word.upper())          # AEP, NRG, IEP, EG
         else:
             words.append(word[:1].upper() + word[1:])

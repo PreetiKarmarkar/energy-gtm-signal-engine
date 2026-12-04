@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Energy GTM Signal Engine</title>
+<!--PRELOAD--><!-- Starts the company records downloading while this head is still
+     being parsed, so the download overlaps the first screen instead of queueing
+     behind it. The standalone build has its data inline and this line is cut from
+     it: there is nothing to fetch, and on file:// the attempt is a CORS error. -->
+<link rel="preload" as="fetch" href="companies.json" crossorigin="anonymous"><!--/PRELOAD-->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -11,14 +16,19 @@
 /* ---------------------------------------------------------------------------
    A three-screen workflow, not a database.
 
-   Screen 1 asks what you sell. Screen 2 gives twenty accounts. Screen 3 gives one
-   account and the words to open it with. Everything the earlier dense table showed
-   is still here, but it now lives behind "How we scored this company", at the bottom
-   of the one screen where a seller has a reason to read it.
+   Screen 1 asks what you sell. Screen 2 gives up to twenty accounts. Screen 3
+   gives one account and the words to open it with. Everything the earlier dense
+   table showed is still here, but it now lives behind "How we scored this
+   company", at the bottom of the one screen where a seller has a reason to read it.
+
+   Screen 1 now asks its one question in two steps -- which business you are in,
+   then what you sell -- because twelve flat cards is a list, not a question. The
+   categories this build cannot support are shown alongside the ones it can, greyed
+   out and carrying the reason, rather than quietly omitted.
 
    Visual rules: one accent colour, used only for primary actions and the score.
-   Generous white space, no decoration. Numbers in a monospace face so megawatts line
-   up down the page and can be compared at a glance.
+   Generous white space, no decoration. Numbers in a monospace face so megawatts
+   line up down the page and can be compared at a glance.
 --------------------------------------------------------------------------- */
 :root {
   color-scheme: light;
@@ -108,12 +118,12 @@ header.app .inner {
 }
 
 /* --------------------------------------------- screen 1: what do you sell */
-.sell-wrap { padding: 88px 0 120px; }
+.sell-wrap { padding: 72px 0 110px; }
 .sell-wrap h1 {
   font-size: 34px; font-weight: 600; letter-spacing: -0.02em; text-align: center;
 }
 .sell-wrap .sub {
-  text-align: center; color: var(--ink-2); margin: 14px auto 48px; max-width: 540px;
+  text-align: center; color: var(--ink-2); margin: 14px auto 44px; max-width: 560px;
 }
 .cards { display: grid; gap: 14px; }
 @media (min-width: 760px) { .cards { grid-template-columns: 1fr 1fr; } }
@@ -121,7 +131,7 @@ header.app .inner {
 .card-sell {
   display: block; width: 100%; text-align: left; cursor: pointer;
   background: var(--surface); border: 1px solid var(--rule-2);
-  border-radius: var(--radius); padding: 24px 26px;
+  border-radius: var(--radius); padding: 22px 24px;
   font: inherit; color: inherit;
   transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
 }
@@ -134,14 +144,54 @@ header.app .inner {
   margin-bottom: 6px; letter-spacing: -0.01em;
 }
 .card-sell .d { color: var(--ink-2); font-size: 14.5px; line-height: 1.55; }
-/* The fifth card sits alone on the last row; let it run the full width. */
-@media (min-width: 760px) { .cards .card-sell:nth-child(5) { grid-column: 1 / -1; } }
+.card-sell .n {
+  margin-top: 10px; font-size: 12.5px; color: var(--ink-3);
+}
+.card-sell .n b { color: var(--accent); font-weight: 600; }
+
+/* A category this build cannot serve. Shown, not hidden: a seller who finds their
+   own category marked unsupported with the missing data named learns something
+   true. One shown a confident account list generated from data that cannot carry
+   it learns something false. */
+.card-off {
+  display: block; width: 100%; text-align: left;
+  background: transparent; border: 1px dashed var(--rule-2);
+  border-radius: var(--radius); padding: 20px 22px;
+  font: inherit; color: var(--ink-3); cursor: default;
+}
+.card-off .t {
+  font-family: Archivo, sans-serif; font-weight: 600; font-size: 17px;
+  margin-bottom: 5px; letter-spacing: -0.01em; color: var(--ink-2);
+}
+.card-off .d { font-size: 13.5px; line-height: 1.5; }
+.tag-off {
+  display: inline-block; font-size: 10px; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--ink-3);
+  border: 1px solid var(--rule-2); border-radius: 4px;
+  padding: 1px 6px; margin-left: 9px; vertical-align: 2px;
+}
+.group-head {
+  margin: 54px 0 16px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.group-head:first-of-type { margin-top: 0; }
 
 /* ------------------------------------------ screen 2: your top 20 accounts */
 .page { padding: 40px 0 72px; }
 .lede { font-size: 19px; line-height: 1.5; margin: 0 0 4px; letter-spacing: -0.01em; }
 .lede b { font-weight: 600; }
-.lede-sub { color: var(--ink-3); font-size: 13.5px; margin: 0 0 26px; }
+.lede-sub { color: var(--ink-3); font-size: 13.5px; margin: 0 0 18px; }
+
+/* What this seller's list is built from, in one line, on the screen where the list
+   is read. Geographic coverage is not the same for both asset classes and saying
+   so once here is worth more than a disclaimer nobody opens. */
+.coverage {
+  background: var(--surface); border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent); border-radius: 7px;
+  padding: 12px 16px; margin: 0 0 22px;
+  font-size: 13.5px; color: var(--ink-2); line-height: 1.55;
+}
+.coverage b { color: var(--ink); font-weight: 600; }
 
 /* The filter bar stays collapsed until asked for: the default screen is a call
    list, not a query builder. */
@@ -169,9 +219,10 @@ header.app .inner {
 .field select, .field input {
   font: inherit; font-size: 14px; color: var(--ink);
   border: 1px solid var(--rule-2); border-radius: 7px;
-  padding: 7px 10px; background: var(--surface); min-width: 170px;
+  padding: 7px 10px; background: var(--surface); min-width: 160px;
 }
 .field input { min-width: 120px; }
+.field select:disabled { color: var(--ink-3); background: #fafbfc; }
 .field select:focus, .field input:focus {
   outline: 2px solid var(--accent-sft); border-color: var(--accent);
 }
@@ -200,7 +251,11 @@ header.app .inner {
   letter-spacing: -0.01em; margin-bottom: 3px;
 }
 .co-sub { font-size: 12.5px; color: var(--ink-3); }
-.size { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.size { font-size: 15px; font-weight: 600; }
+.size .cls {
+  display: block; font-family: "IBM Plex Sans", sans-serif; font-weight: 400;
+  font-size: 12.5px; color: var(--ink-3); margin-top: 3px;
+}
 .why { color: var(--ink-2); font-size: 14.5px; line-height: 1.5; max-width: 46ch; }
 
 /* The one accent-coloured control on the screen. */
@@ -251,6 +306,15 @@ section.block > h2 {
 .proj .pname { font-weight: 500; }
 .proj tr.dim td { color: var(--ink-3); }
 .proj-note { margin-top: 14px; font-size: 13px; color: var(--ink-3); }
+/* Which asset class a row is. The distinction decides what a seller can sell, so
+   it is a label on the row rather than a separate table. */
+.cls-tag {
+  display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; padding: 1px 7px; border-radius: 4px; white-space: nowrap;
+}
+.cls-op  { background: var(--accent-sft); color: var(--accent-dk); }
+.cls-dev { background: #f1f3f5; color: var(--ink-2); }
+.proj tr.off td { opacity: 0.55; }
 
 .prose { font-size: 16px; line-height: 1.68; color: var(--ink); max-width: 68ch; margin: 0; }
 
@@ -305,6 +369,10 @@ section.block > h2 {
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 .comp .cdet { font-size: 13.5px; color: var(--ink-2); }
 .comp .cbasis { font-size: 12.5px; color: var(--ink-3); margin-top: 3px; }
+/* A component weighted at zero is not a component this profile uses. Saying why
+   beats drawing an empty bar. */
+.comp.zero { opacity: 0.6; }
+.comp .czero { font-size: 13px; color: var(--ink-3); font-style: italic; }
 
 .facts { display: grid; gap: 16px 30px; margin-top: 28px; }
 @media (min-width: 680px) { .facts { grid-template-columns: 1fr 1fr; } }
@@ -333,6 +401,17 @@ section.block > h2 {
   display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 999px;
   border: 1px solid var(--rule-2); color: var(--ink-2); white-space: nowrap;
 }
+.pager {
+  display: flex; align-items: center; gap: 14px; margin-top: 22px;
+  font-size: 13.5px; color: var(--ink-3);
+}
+.pager button {
+  font: inherit; font-size: 13.5px; background: var(--surface);
+  border: 1px solid var(--rule-2); border-radius: 7px; padding: 6px 13px;
+  color: var(--ink-2); cursor: pointer;
+}
+.pager button:disabled { color: var(--ink-3); opacity: 0.5; cursor: default; }
+.pager button:not(:disabled):hover { border-color: var(--accent); color: var(--accent); }
 
 /* ------------------------------------------------------------------- footer */
 footer.app {
@@ -349,9 +428,10 @@ footer.app .r { margin-top: 7px; }
    its action without sideways scrolling. */
 @media (max-width: 760px) {
   .shell, header.app .inner, .flagbar .inner { padding-left: 18px; padding-right: 18px; }
-  .sell-wrap { padding: 44px 0 72px; }
+  .sell-wrap { padding: 40px 0 64px; }
   .sell-wrap h1 { font-size: 27px; }
   .lede { font-size: 18px; }
+  .group-head { margin-top: 38px; }
 
   .accounts thead { position: absolute; left: -9999px; }
   .accounts, .accounts tbody, .accounts tr, .accounts td { display: block; width: 100%; }
@@ -363,12 +443,11 @@ footer.app .r { margin-top: 7px; }
   .accounts tbody td:last-child { padding: 4px 0 0; text-align: left; }
   .accounts tbody td:last-child .btn { display: block; text-align: center; }
   .why { max-width: none; }
-  .size { white-space: normal; }
 
-  /* The project table stays a table -- its columns are read across -- but may
+  /* The asset table stays a table -- its columns are read across -- but may
      scroll sideways inside its own box rather than stretching the page. */
   .proj-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .proj { min-width: 560px; }
+  .proj { min-width: 620px; }
   .alltable { min-width: 820px; }
   .all-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
@@ -402,22 +481,43 @@ footer.app .r { margin-top: 7px; }
 </footer>
 
 <script>
+/* Two builds come out of the same template.
+   - The standalone build inlines everything into INLINE_DATA, so the file works from
+     disk with no server and no network.
+   - The published build inlines only HEAD -- the taxonomy, the counts and the
+     coverage statement, a few kilobytes -- and fetches the companies separately.
+     Screen 1 only ever asks what you sell, and that question needs none of the
+     company records; waiting for all of them before showing it meant staring at a
+     blank page for nine seconds on a phone connection. Now the question is on
+     screen in well under a second and the records arrive while it is being read. */
 const INLINE_DATA = /*__DATASET__*/null;
+const HEAD = /*__HEAD__*/null;
 
 let DATA = null;
+let COMPANIES_READY = false;
+let LOAD_FAILED = null;
 
 /* The seller picked on screen 1, remembered so that returning to the app does not
    ask the same question twice. */
 const STORE_KEY = "egse.seller";
 const TOP_N = 20;
+const ALL_PAGE = 100;
 
 const state = {
   seller: null,
   tech: "",
+  st: "",
   county: "",
   minMw: 0,
   allSort: { key: "score", dir: -1 },
+  allPage: 0,
 };
+
+/* Per-company values ship as arrays rather than maps keyed by seller name, because
+   at thirteen profiles across thousands of companies the key strings cost more than
+   the numbers. These resolve a name to its index, once, at boot. */
+let SI = {};          /* seller key  -> index into every per-company array */
+let CI = {};          /* component   -> index into a company's sub[] row   */
 
 /* ------------------------------------------------------------------ helpers */
 const $ = (id) => document.getElementById(id);
@@ -445,19 +545,81 @@ function quarter(iso) {
 
 function sellerCfg(key) { return DATA.scoring.sellers[key]; }
 
+/* Index for the seller currently selected. */
+function si() { return SI[state.seller]; }
+
 function companyByKey(key) {
   return DATA.companies.find((c) => c.company_key === key) || null;
 }
 
+/* Which asset classes this seller sells to, as a readable phrase. The distinction
+   is the whole point of the national build: an operating plant and a project that
+   does not exist yet are different opportunities, bought by different budgets. */
+function classPhrase(key) {
+  const a = sellerCfg(key).asset_states || [];
+  const op = a.indexOf("operating") !== -1, dev = a.indexOf("queued") !== -1;
+  if (op && dev) return "operating plants and projects in development";
+  if (op) return "operating plants";
+  return "projects in development";
+}
+
+/* Generated copy is carried only for accounts the product actually recommends. For
+   the rest the page shows one pipeline-written sentence from meta, so it still never
+   composes a judgement of its own. */
+function copyFor(c, field) {
+  const text = c[field][si()];
+  return (text && text.trim()) ? text : DATA.meta.no_opportunity[field];
+}
+
+/* Is this asset addressable to the seller at index i? The pipeline ships a bitmask
+   over seller_order on every asset row; the page only reads it. */
+function isFit(asset, i) { return ((asset.fit || 0) >> i) & 1; }
+
+/* How much of a company's relevant capacity sits inside the current geographic
+   filter.
+
+   The capacity phrase beside it is a national total written by the pipeline, so
+   without this a seller who filtered to Wyoming would read a company's 5,256 MW
+   fleet as Wyoming's. Counting rows the pipeline has already marked addressable is
+   arithmetic, not a claim: which assets count is still the pipeline's judgement.
+
+   Returns null when there is no filter, or when every relevant asset is inside it
+   anyway and the extra line would say nothing. */
+function scopedFit(c, i) {
+  if (!state.st && !state.county) return null;
+  let n = 0, mw = 0, total = 0;
+  for (const a of c.projects) {
+    if (!isFit(a, i)) continue;
+    total++;
+    if (state.st && a.state !== state.st) continue;
+    if (state.county && a.county !== state.county) continue;
+    n++; mw += a.capacity_mw;
+  }
+  if (!n || n === total) return null;
+  return {
+    n: n, mw: mw, total: total,
+    where: state.county ? (state.county + ", " + state.st) : state.st
+  };
+}
+
+/* Every technology the company holds, in either class. */
+function techsOf(c) {
+  const out = Object.keys(c.tech_mw || {});
+  for (const t of Object.keys(c.operating_tech_mw || {})) {
+    if (out.indexOf(t) === -1) out.push(t);
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ routing */
 /* Hash routes, so the browser's own back button walks the workflow backwards --
-   company to list to the first question -- without the page inventing its own
-   history stack. */
+   company to list to the second question to the first -- without the page inventing
+   its own history stack. */
 function route() {
   const raw = (location.hash || "").replace(/^#\/?/, "");
   const parts = raw.split("/").filter(Boolean);
   if (!parts.length) return { name: state.seller ? "accounts" : "sell" };
-  if (parts[0] === "sell") return { name: "sell" };
+  if (parts[0] === "sell") return { name: "sell", group: parts[1] || null };
   if (parts[0] === "all") return { name: "all" };
   if (parts[0] === "company" && parts[1]) {
     return { name: "company", key: decodeURIComponent(parts.slice(1).join("/")) };
@@ -504,93 +666,206 @@ function renderChrome() {
       esc(e.name) + "</a> &middot; " + esc(e.label) + (e.is_sample ? " (sample)" : " (live)") +
     ' &nbsp;|&nbsp; <a href="' + esc(ei.url) + '" target="_blank" rel="noopener">' +
       esc(ei.name) + "</a> &middot; " + esc(ei.label) +
+      (ei.is_sample ? " (sample)" : " (live)") +
+    '<div class="r">' + esc(m.coverage.claim) + "</div>" +
     '<div class="r">' + esc(DATA.scoring.name) + " &middot; data as of " +
       esc(mdy(m.as_of)) + " &middot; next ERCOT report expected " +
-      esc(mdy(m.next_report_expected)) + " &middot; built " + esc(m.generated_at) + "</div>";
+      esc(mdy(m.next_report_expected)) + " &middot; both sources publish monthly" +
+      " &middot; built " + esc(m.generated_at) + "</div>";
 }
 
 /* ------------------------------------------- screen 1: what do you sell */
-function renderSell() {
+/* One question, asked in two steps. Step one is the business you are in, step two
+   the specific thing you sell. Twelve flat cards would be a list rather than a
+   question, and the brief's taxonomy is grouped anyway. */
+function renderSell(groupKey) {
+  const sc = DATA.scoring;
+  const group = (sc.groups || []).find((g) => g.key === groupKey) || null;
+  if (groupKey && !group) { go("#/sell"); return; }
+
+  if (!group) {
+    // Distinct accounts qualifying for at least one product in the category.
+    // Summing the per-product counts double counted the many accounts that qualify
+    // for several, and read as more accounts than the dataset holds.
+    const byGroup = DATA.meta.counts.qualified_by_group || {};
+    $("screen").innerHTML =
+      '<div class="sell-wrap">' +
+        "<h1>What do you sell into energy?</h1>" +
+        '<p class="sub">Pick the business you are in. Every account is then scored, ' +
+        "ranked and explained for what you sell rather than in general.</p>" +
+        '<div class="cards">' +
+        sc.groups.map((g) => {
+          const best = byGroup[g.key] || 0;
+          return '<button class="card-sell" type="button" data-group="' + esc(g.key) + '">' +
+            '<div class="t">' + esc(g.label) + "</div>" +
+            '<div class="d">' + esc(g.blurb) + "</div>" +
+            '<div class="n">' + n0(g.sellers.length) +
+              (g.sellers.length === 1 ? " product" : " products") +
+              " &middot; <b>" + n0(best) + "</b> qualified accounts</div>" +
+          "</button>";
+        }).join("") +
+        "</div>" +
+
+        '<div class="group-head">Not supported by this build</div>' +
+        '<div class="cards">' +
+        (sc.unsupported_groups || []).map((g) =>
+          '<div class="card-off"><div class="t">' + esc(g.label) +
+            '<span class="tag-off">no data</span></div>' +
+            '<div class="d">' + esc(g.blurb) + "</div></div>").join("") +
+        "</div>" +
+        '<p class="sub" style="margin-top:28px">Three of the eight categories have no ' +
+          "supported product, and eighteen of the thirty subcategories cannot be " +
+          "served from the integrated data. They are listed rather than hidden, each " +
+          "with the data that is missing.</p>" +
+      "</div>";
+
+    for (const btn of document.querySelectorAll("[data-group]")) {
+      btn.addEventListener("click", () => go("#/sell/" + encodeURIComponent(btn.dataset.group)));
+    }
+    return;
+  }
+
+  const counts = DATA.meta.counts.qualified_by_seller || {};
+  const off = (sc.unsupported_sellers || []).filter((u) => u.group === group.key);
+
   $("screen").innerHTML =
     '<div class="sell-wrap">' +
-      "<h1>What do you sell into energy?</h1>" +
-      '<p class="sub">Pick one. Every account is then scored, ranked and explained ' +
-      "for that product rather than in general.</p>" +
+      '<div style="text-align:center"><a class="backlink" href="#/sell">&larr; ' +
+        "All categories</a></div>" +
+      "<h1>What do you sell?</h1>" +
+      '<p class="sub">' + esc(group.label) + ". " + esc(group.blurb) + "</p>" +
       '<div class="cards">' +
-      DATA.scoring.card_order.map((k) => {
+      group.sellers.map((k) => {
         const s = sellerCfg(k);
         return '<button class="card-sell" type="button" data-seller="' + esc(k) + '">' +
           '<div class="t">' + esc(s.label) + "</div>" +
           '<div class="d">' + esc(s.card) + "</div>" +
+          '<div class="n">Sold against ' + esc(classPhrase(k)) +
+            " &middot; <b>" + n0(counts[k] || 0) + "</b> qualified accounts</div>" +
         "</button>";
       }).join("") +
       "</div>" +
+      (off.length
+        ? '<div class="group-head">Not supported by this build</div>' +
+          '<div class="cards">' +
+          off.map((u) =>
+            '<div class="card-off"><div class="t">' + esc(u.label) +
+              '<span class="tag-off">no data</span></div>' +
+              '<div class="d">' + esc(u.why) + "</div></div>").join("") +
+          "</div>"
+        : "") +
     "</div>";
 
-  for (const btn of document.querySelectorAll(".card-sell")) {
+  for (const btn of document.querySelectorAll("[data-seller]")) {
     btn.addEventListener("click", () => {
       state.seller = btn.dataset.seller;
       try { localStorage.setItem(STORE_KEY, state.seller); } catch (err) { /* private mode */ }
-      state.tech = ""; state.county = ""; state.minMw = 0;
+      state.tech = ""; state.st = ""; state.county = ""; state.minMw = 0;
       go("#/accounts");
     });
   }
 }
 
 /* --------------------------------------------------------- the account pool */
-/* Filters apply before the top twenty is taken, so narrowing to one county gives the
-   best twenty in that county rather than whatever survives from a fixed list. */
-function qualified(c, k) {
-  return (c.addressable_projects[k] || 0) > 0 && c.actions[k] !== "deprioritize";
+/* Filters apply before the top twenty is taken, so narrowing to one state gives the
+   best twenty in that state rather than whatever survives from a fixed list. */
+function isQualified(c, i) {
+  return (c.addressable_projects[i] || 0) > 0 && c.actions[i] !== "deprioritize";
 }
 
 function pool() {
-  const k = state.seller;
+  const i = si();
   return DATA.companies
-    .filter((c) => qualified(c, k))
-    .filter((c) => !state.tech || Object.keys(c.tech_mw).indexOf(state.tech) !== -1)
+    .filter((c) => isQualified(c, i))
+    .filter((c) => !state.tech || techsOf(c).indexOf(state.tech) !== -1)
+    .filter((c) => !state.st || (c.states || []).indexOf(state.st) !== -1)
     .filter((c) => !state.county || c.counties.indexOf(state.county) !== -1)
-    .filter((c) => (c.addressable_mw[k] || 0) >= state.minMw)
-    .sort((a, b) => b.scores[k] - a.scores[k]);
+    .filter((c) => (c.addressable_mw[i] || 0) >= state.minMw)
+    .sort((a, b) => b.scores[i] - a.scores[i]);
 }
 
-/* ---------------------------------------- screen 2: your top 20 accounts */
+/* One line saying what this seller's list is built from. Geographic coverage
+   differs by asset class -- the operating fleet is national, the development queue
+   is one market -- and a seller reading a list of accounts should be told which of
+   those they are looking at without opening anything. */
+function coverageLine(key) {
+  const cov = DATA.meta.coverage;
+  const a = sellerCfg(key).asset_states || [];
+  const parts = [];
+  if (a.indexOf("operating") !== -1) {
+    parts.push("<b>Operating plants</b> from " + esc(cov.operating.name) + ", " +
+      (cov.operating.states.length > 40
+        ? "all " + n0(cov.operating.states.length) + " states"
+        : n0(cov.operating.states.length) + " state" +
+          (cov.operating.states.length === 1 ? "" : "s")));
+  }
+  if (a.indexOf("queued") !== -1) {
+    parts.push("<b>Projects in development</b> from the " + esc(cov.queue.name) +
+      ", Texas only");
+  }
+  return '<div class="coverage">' + parts.join(". ") + ". " +
+    (parts.length > 1 ? "Both update" : "Updates") + " monthly; " +
+    "this build is from " + esc(mdy(DATA.meta.as_of)) + "." +
+    (a.length === 1 && a[0] === "queued"
+      ? " No interconnection queue outside ERCOT is integrated yet, so this list " +
+        "cannot see development projects in any other state."
+      : "") +
+    "</div>";
+}
+
+/* ---------------------------------------- screen 2: up to twenty accounts */
 function renderAccounts() {
-  const k = state.seller;
+  const k = state.seller, i = si();
   const cfg = sellerCfg(k);
   const all = pool();
   const rows = all.slice(0, TOP_N);
-  const filtered = Boolean(state.tech || state.county || state.minMw > 0);
+  const filtered = Boolean(state.tech || state.st || state.county || state.minMw > 0);
+  const states = DATA.meta.states || [];
+  const counties = state.st ? ((DATA.meta.counties_by_state || {})[state.st] || []) : [];
 
   $("screen").innerHTML =
     '<div class="page">' +
       '<p class="lede">' + n0(rows.length) + " qualified " +
         (rows.length === 1 ? "company" : "companies") +
-        " with active buying signals for <b>" + esc(cfg.label.toLowerCase()) +
+        " with active buying signals for <b>" + esc(cfg.sells || cfg.label) +
         "</b>, as of " + esc(mdy(DATA.meta.as_of)) + ".</p>" +
       '<p class="lede-sub">Highest opportunity signal first' +
         (all.length > rows.length
           ? ", showing the top " + n0(rows.length) + " of " + n0(all.length) + " that qualify"
-          : " \u2014 every company that qualifies is listed") +
-        ". A company is listed when it has projects you can sell into and enough is " +
-        "happening on them to be worth your time." +
-        (filtered ? " Filters applied." : "") + "</p>" +
+          : " — every company that qualifies is listed") +
+        ". A company is listed when it holds " + esc(classPhrase(k)) +
+        " you can sell into and enough is happening on them to be worth your time." +
+        (filtered ? " Filters applied." : "") +
+        ((state.st || state.county)
+          ? " Relevant capacity is each company's total; the line under the name "
+            + "says how much of it sits inside the filter."
+          : "") + "</p>" +
+
+      coverageLine(k) +
 
       '<details class="filters" id="filters"' + (filtered ? " open" : "") + ">" +
         '<summary><span class="caret">&#9654;</span> Filters' +
           (filtered ? " &middot; on" : "") + "</summary>" +
         '<div class="row">' +
+          '<div class="field"><label for="fState">State</label>' +
+            '<select id="fState"><option value="">Any state</option>' +
+            states.map((s) =>
+              '<option value="' + esc(s) + '"' + (state.st === s ? " selected" : "") +
+              ">" + esc(s) + "</option>").join("") +
+            "</select></div>" +
+          '<div class="field"><label for="fCounty">County</label>' +
+            '<select id="fCounty"' + (state.st ? "" : " disabled") + ">" +
+            '<option value="">' + (state.st ? "Any county" : "Pick a state first") +
+            "</option>" +
+            counties.map((c) =>
+              '<option value="' + esc(c) + '"' + (state.county === c ? " selected" : "") +
+              ">" + esc(c) + "</option>").join("") +
+            "</select></div>" +
           '<div class="field"><label for="fTech">Technology</label>' +
             '<select id="fTech"><option value="">Any technology</option>' +
             DATA.technologies.map((t) =>
               '<option value="' + esc(t) + '"' + (state.tech === t ? " selected" : "") +
               ">" + esc(t) + "</option>").join("") +
-            "</select></div>" +
-          '<div class="field"><label for="fCounty">County</label>' +
-            '<select id="fCounty"><option value="">Any county</option>' +
-            DATA.counties.map((c) =>
-              '<option value="' + esc(c) + '"' + (state.county === c ? " selected" : "") +
-              ">" + esc(c) + "</option>").join("") +
             "</select></div>" +
           '<div class="field"><label for="fMw">Minimum MW</label>' +
             '<input id="fMw" type="number" min="0" step="50" value="' +
@@ -603,23 +878,35 @@ function renderAccounts() {
 
       (rows.length
         ? '<table class="accounts"><thead><tr>' +
-            "<th>Company</th><th>Relevant project capacity</th><th>Why now</th>" +
+            "<th>Company</th><th>Relevant capacity</th><th>Why now</th>" +
             "<th>Action</th>" +
           "</tr></thead><tbody>" +
           rows.map((c) => {
-            const sub = (c.rollup_rules && c.rollup_rules.length > 1)
-              ? n0(c.rollup_rules.length) + " ERCOT entities rolled up"
-              : c.counties.length > 2
+            const where = (c.states || []).length > 3
+              ? n0(c.states.length) + " states"
+              : (c.states || []).length
+                ? c.states.join(", ")
+                : "";
+            const scoped = scopedFit(c, i);
+            const sub = [
+              scoped
+                ? n0(scoped.n) + " of " + n0(scoped.total) + " relevant here · " +
+                  n0(scoped.mw) + " MW in " + esc(scoped.where)
+                : "",
+              where,
+              c.counties.length > 2
                 ? n0(c.counties.length) + " counties"
-                : c.counties.length
-                  ? c.counties.join(" and ") +
-                    (c.counties.length === 1 ? " County" : " Counties")
-                  : "";
+                : c.counties.join(" and ")
+            ].filter(Boolean).join(" · ");
             return "<tr>" +
               '<td><div class="co-name">' + esc(c.company) + "</div>" +
                 '<div class="co-sub">' + esc(sub) + "</div></td>" +
-              '<td class="size num">' + esc(c.size_phrase[k]) + "</td>" +
-              '<td class="why">' + esc(c.why_now[k]) + "</td>" +
+              /* size_phrase already names the asset class itself -- "85 operating
+                 plants" for one class, "183 assets (160 operating, 23 in
+                 development)" for a mix -- so a second class label underneath it
+                 only ever read as "operating plantsoperating plants". */
+              '<td class="size num">' + esc(c.size_phrase[i]) + "</td>" +
+              '<td class="why">' + esc(copyFor(c, "why_now")) + "</td>" +
               '<td><a class="btn" href="#/company/' + encodeURIComponent(c.company_key) +
                 '">View opportunity</a></td>' +
             "</tr>";
@@ -628,7 +915,7 @@ function renderAccounts() {
         : '<div class="empty-note">' + (filtered
             ? "No qualified company matches these filters. Widen them to see accounts again."
             : "No company currently qualifies for this product. The model found " +
-              "nothing worth a call in this month's report.") + "</div>") +
+              "nothing worth a call in this month's data.") + "</div>") +
 
       '<div><a class="quiet-link" href="#/all">See all companies</a></div>' +
     "</div>";
@@ -648,7 +935,16 @@ function rerenderAfter(el) {
 }
 
 function wireFilters() {
-  const t = $("fTech"), c = $("fCounty"), m = $("fMw"), clear = $("fClear");
+  const t = $("fTech"), s = $("fState"), c = $("fCounty"), m = $("fMw"), clear = $("fClear");
+  if (s) {
+    s.addEventListener("change", () => {
+      state.st = s.value;
+      /* A county belongs to a state. Changing the state has to drop a county
+         selection that is no longer in the list, or the pool silently empties. */
+      state.county = "";
+      rerenderAfter(s);
+    });
+  }
   if (t) t.addEventListener("change", () => { state.tech = t.value; rerenderAfter(t); });
   if (c) c.addEventListener("change", () => { state.county = c.value; rerenderAfter(c); });
   if (m) {
@@ -659,7 +955,8 @@ function wireFilters() {
   }
   if (clear) {
     clear.addEventListener("click", () => {
-      state.tech = ""; state.county = ""; state.minMw = 0; rerenderAfter(clear);
+      state.tech = ""; state.st = ""; state.county = ""; state.minMw = 0;
+      rerenderAfter(clear);
     });
   }
 }
@@ -668,57 +965,89 @@ function wireFilters() {
 function renderCompany(key) {
   const c = companyByKey(key);
   if (!c) { go("#/accounts"); return; }
-  const k = state.seller;
+  const k = state.seller, i = si();
   const cfg = sellerCfg(k);
+  const allowed = cfg.asset_states || [];
 
-  /* Their projects, soonest online date first. Projects with no stated date sort
-     last: "unknown" is not the same as "soon". */
-  const projects = c.projects.slice().sort((a, b) => {
+  /* Their assets. Operating plants first, oldest first, because age is what makes
+     one an opportunity; then projects by soonest online date. Assets with no stated
+     date sort last: "unknown" is not the same as "soon". */
+  const assets = c.projects.slice().sort((a, b) => {
+    const ao = a.asset_state === "operating", bo = b.asset_state === "operating";
+    if (ao !== bo) return ao ? -1 : 1;
+    if (ao) return (b.age_years || 0) - (a.age_years || 0);
     if (!a.cod && !b.cod) return b.capacity_mw - a.capacity_mw;
     if (!a.cod) return 1;
     if (!b.cod) return -1;
     return a.cod < b.cod ? -1 : a.cod > b.cod ? 1 : 0;
   });
 
+  const nOp = assets.filter((a) => a.asset_state === "operating").length;
+  const nDev = assets.length - nOp;
+  const heading = nOp && nDev ? "What they run and what they’re building"
+    : nOp ? "What they operate" : "What they’re building";
+
   $("screen").innerHTML =
     '<div class="page">' +
-      '<a class="backlink" href="#/accounts">&larr; Back to your top ' + TOP_N + "</a>" +
+      '<a class="backlink" href="#/accounts">&larr; Back to your accounts</a>' +
       '<div class="co-head"><h1>' + esc(c.company) + "</h1>" +
-        '<div class="co-meta">' + esc(c.size_phrase[k]) + " you can sell " +
-          esc(cfg.label.toLowerCase()) + " into" +
+        '<div class="co-meta">' + esc(c.size_phrase[i]) + " you can sell " +
+          esc(cfg.sells || cfg.label) + " into" +
+          ((c.states || []).length
+            ? " &middot; " + esc((c.states || []).length > 4
+                ? n0(c.states.length) + " states" : c.states.join(", "))
+            : "") +
           ((c.rollup_rules && c.rollup_rules.length > 1)
-            ? " &middot; " + n0(c.rollup_rules.length) + " ERCOT entities rolled up"
+            ? " &middot; " + n0(c.rollup_rules.length) + " entities rolled up"
             : "") +
       "</div></div>" +
 
-      '<section class="block"><h2>What they’re building</h2>' +
+      '<section class="block"><h2>' + heading + "</h2>" +
         '<div class="proj-scroll"><table class="proj"><thead><tr>' +
-          "<th>Project</th><th>Technology</th><th class=\"r\">MW</th>" +
-          "<th>County</th><th>Target online</th>" +
+          "<th>Asset</th><th>Status</th><th>Technology</th><th class=\"r\">MW</th>" +
+          "<th>Where</th><th>Timing</th>" +
         "</tr></thead><tbody>" +
-        projects.map((p) =>
-          '<tr class="' + (p.cod ? "" : "dim") + '">' +
+        assets.map((p) => {
+          const op = p.asset_state === "operating";
+          /* An asset of a class this seller does not sell to is still shown -- it is
+             part of the account -- but dimmed, because it is not the opportunity. */
+          const mine = allowed.indexOf(p.asset_state) !== -1;
+          return '<tr class="' + (mine ? "" : "off") + '">' +
             '<td class="pname">' + esc(p.project_name) + "</td>" +
+            '<td><span class="cls-tag ' + (op ? "cls-op" : "cls-dev") + '">' +
+              (op ? "Operating" : "Development") + "</span></td>" +
             "<td>" + esc(p.tech) + "</td>" +
             '<td class="r num">' + n1(p.capacity_mw) + "</td>" +
-            "<td>" + esc(p.county) + "</td>" +
-            "<td>" + esc(p.cod ? quarter(p.cod) : "not stated") + "</td>" +
-          "</tr>").join("") +
+            "<td>" + esc(p.county + (p.state ? ", " + p.state : "")) + "</td>" +
+            "<td>" + esc(op
+              ? (p.operating_year
+                  ? "online " + p.operating_year +
+                    (p.age_years !== null && p.age_years !== undefined
+                      ? " · " + p.age_years + " yr" : "")
+                  : "online, year not stated")
+              : (p.cod ? quarter(p.cod) : "not stated")) + "</td>" +
+          "</tr>";
+        }).join("") +
         "</tbody></table></div>" +
-        '<p class="proj-note">' + n0(projects.length) + " project" +
-          (projects.length === 1 ? "" : "s") + " in the ERCOT queue" +
-          (c.addressable_projects[k] === projects.length
-            ? ", all of them relevant to " + esc(cfg.label.toLowerCase()) + "."
-            : ", " + n0(c.addressable_projects[k]) + " relevant to " +
-              esc(cfg.label.toLowerCase()) + ".") + "</p>" +
+        '<p class="proj-note">' +
+          (nOp ? n0(nOp) + " operating plant" + (nOp === 1 ? "" : "s") : "") +
+          (nOp && nDev ? " and " : "") +
+          (nDev ? n0(nDev) + " project" + (nDev === 1 ? "" : "s") +
+            " in the ERCOT queue" : "") +
+          ". " + n0(c.addressable_projects[i]) + " of them relevant to " +
+          esc(cfg.sells || cfg.label) + "." +
+          (assets.length > c.addressable_projects[i]
+            ? " The rest are dimmed: they are part of the account but not of this " +
+              "opportunity."
+            : "") + "</p>" +
       "</section>" +
 
       '<section class="block"><h2>Why they need what you sell</h2>' +
-        '<p class="prose">' + esc(c.need[k] || "") + "</p>" +
+        '<p class="prose">' + esc(copyFor(c, "need")) + "</p>" +
       "</section>" +
 
       '<section class="block"><h2>What to say</h2>' +
-        '<div class="draft"><p id="draftText">' + esc(c.draft[k] || "") + "</p>" +
+        '<div class="draft"><p id="draftText">' + esc(copyFor(c, "draft")) + "</p>" +
           '<div class="foot">' +
             '<button class="btn" type="button" id="copyDraft">Copy message</button>' +
             '<span class="copied" id="copiedNote"></span>' +
@@ -735,7 +1064,7 @@ function renderCompany(key) {
   const btn = $("copyDraft");
   if (btn) {
     btn.addEventListener("click", () => {
-      const text = c.draft[k] || "";
+      const text = copyFor(c, "draft");
       const done = () => { $("copiedNote").textContent = "Copied to clipboard."; };
       const failed = () => {
         $("copiedNote").textContent = "Copy blocked — select the text above.";
@@ -753,49 +1082,89 @@ function renderCompany(key) {
    components, the sub-scores, confidence, momentum, viability and the rest. */
 function renderScoreBox(c, k) {
   const sc = DATA.scoring;
+  const i = SI[k];
   const cfg = sellerCfg(k);
   const weights = cfg.weights;
-  const sub = c.sub[k] || {};
-  const det = c.details[k] || {};
+  const sub = c.sub[i] || [];
+  const det = c.details[i];
   const basis = (sc.basis || {})[k] || {};
-  const score = c.scores[k];
+  const score = c.scores[i];
   const net = (c.momentum_positive || 0) - (c.momentum_negative || 0);
+  const opOnly = (cfg.asset_states || []).length === 1 &&
+    cfg.asset_states[0] === "operating";
 
-  const comps = sc.component_order.map((name) => {
+  const comps = sc.component_order.map((name, ci) => {
     const w = weights[name] || 0;
-    const s = sub[name] || 0;
+    const s = sub[ci] || 0;
+    /* A component this profile weights at zero is not a component it uses. Saying
+       why is more useful than drawing an empty bar beside a real one. */
+    if (w === 0) {
+      const why = name === "viability"
+        ? "Not scored for operating plants: the asset exists, so this would be the " +
+          "same number for every account."
+        : name === "momentum"
+          ? "Not scored for operating plants: this build holds one EIA snapshot, so " +
+            "there is no month-over-month movement to measure."
+          : "Not used by this profile.";
+      return '<div class="comp zero">' +
+        '<div class="line"><span class="cname">' + esc(sc.component_labels[name]) +
+          '</span><span class="cpts num">0 pts</span></div>' +
+        '<div class="czero">' + esc(why) + "</div></div>";
+    }
     return '<div class="comp">' +
       '<div class="line"><span class="cname">' + esc(sc.component_labels[name]) + "</span>" +
         '<span class="cq">' + esc(sc.component_questions[name]) + "</span>" +
         '<span class="cpts num"><b>' + n1(s * w) + "</b> / " + n0(w) + " pts</span></div>" +
       '<div class="bar"><i style="width:' +
         (Math.max(0, Math.min(1, s)) * 100).toFixed(1) + '%"></i></div>' +
-      '<div class="cdet">' + esc(det[name] || "") + "</div>" +
+      '<div class="cdet">' + esc(det ? (det[ci] || "") : "") + "</div>" +
       '<div class="cbasis">' + esc(basis[name] || "") + "</div>" +
     "</div>";
   }).join("");
 
+  const held = (c.total_queue_mw || 0) + (c.operating_mw || 0);
   const facts = [
     ["Opportunity signal", '<span class="num">' + n1(score) + "</span> / 100"],
     ["Data confidence", esc(c.confidence.label) +
       ' <span class="sm num">' + n1(c.confidence.value * 100) + "%</span>"],
-    ["Addressable", '<span class="num">' + esc(c.size_phrase[k]) +
-      '</span> <span class="sm">of ' + n0(c.total_queue_mw) + " MW queued</span>"],
-    ["Mean project viability", '<span class="num">' +
-      n1((c.mean_viability || 0) * 100) + "%</span>" +
-      ' <span class="sm">' + n0(c.projects_with_ia) + " with a signed IA</span>"],
-    ["Net momentum", '<span class="num">' + (net >= 0 ? "+" : "") + n1(net) + "</span>" +
-      ' <span class="sm">' + n1(c.momentum_positive) + " positive, " +
-      n1(c.momentum_negative) + " negative</span>"],
-    ["Schedule risk", c.delayed_projects
-      ? n0(c.delayed_projects) + " project" + (c.delayed_projects === 1 ? "" : "s") + " slipped"
-      : "no slipped dates in the window"],
-    ["Earliest online date", esc(c.earliest_cod ? quarter(c.earliest_cod) : "not stated")],
-    ["Operating fleet", c.fleet_matched
-      ? '<span class="num">' + n0(c.existing_capacity_mw) + " MW</span> across " +
-        n0(c.existing_plants) + " plants" +
+    ["Addressable", '<span class="num">' + esc(c.size_phrase[i]) +
+      '</span> <span class="sm">of ' + n0(held) + " MW held</span>"],
+    ["Operating fleet", c.operating_plants
+      ? '<span class="num">' + n0(c.operating_mw) + " MW</span> across " +
+        n0(c.operating_plants) + " plant" + (c.operating_plants === 1 ? "" : "s") +
+        ((c.states || []).length
+          ? ' <span class="sm">in ' + esc((c.states || []).length > 4
+              ? n0(c.states.length) + " states" : c.states.join(", ")) + "</span>"
+          : "") +
         (c.fleet_is_sample ? ' <span class="sm">(sample data)</span>' : "")
-      : "no EIA fleet match"],
+      : "no operating plants on record"],
+    ["Fleet vintage", c.oldest_plant_year
+      ? '<span class="num">' + c.oldest_plant_year + "–" +
+        c.newest_plant_year + "</span>" +
+        (c.mean_plant_age !== null && c.mean_plant_age !== undefined
+          ? ' <span class="sm">mean age ' + n1(c.mean_plant_age) + " yr</span>" : "")
+      : "no operating plants on record"],
+    ["Development queue", c.active_projects
+      ? '<span class="num">' + n0(c.total_queue_mw) + " MW</span> across " +
+        n0(c.active_projects) + " project" + (c.active_projects === 1 ? "" : "s")
+      : "nothing in the ERCOT queue"],
+    ["Project viability", c.mean_viability !== null && c.mean_viability !== undefined
+      ? '<span class="num">' + n1(c.mean_viability * 100) + "%</span>" +
+        ' <span class="sm">' + n0(c.projects_with_ia) + " with a signed IA</span>"
+      : "not applicable — no queued project"],
+    ["Net momentum", c.active_projects
+      ? '<span class="num">' + (net >= 0 ? "+" : "") + n1(net) + "</span>" +
+        ' <span class="sm">' + n1(c.momentum_positive) + " positive, " +
+        n1(c.momentum_negative) + " negative</span>"
+      : "not measured — operating plants carry no month-over-month movement"],
+    ["Schedule risk", c.active_projects
+      ? (c.delayed_projects
+          ? n0(c.delayed_projects) + " project" +
+            (c.delayed_projects === 1 ? "" : "s") + " slipped"
+          : "no slipped dates in the window")
+      : "not applicable"],
+    ["Earliest online date", c.earliest_cod
+      ? esc(quarter(c.earliest_cod)) : "not applicable — no queued project"],
   ];
 
   return '<details class="scorebox"><summary><span class="caret">&#9654;</span> ' +
@@ -803,49 +1172,60 @@ function renderScoreBox(c, k) {
     '<div class="body">' +
       '<div class="score-top"><span class="score-big num">' + n1(score) + "</span>" +
         '<span class="score-of">opportunity signal out of 100, for ' +
-          esc(cfg.label.toLowerCase()) + "</span></div>" +
+          esc(cfg.sells || cfg.label) + "</span></div>" +
       '<p class="score-why">' + esc(cfg.rationale) + "</p>" +
       comps +
       '<div class="facts">' +
         facts.map((f) => '<div class="fact"><div class="k">' + esc(f[0]) +
           '</div><div class="v">' + f[1] + "</div></div>").join("") +
       "</div>" +
+      (opOnly
+        ? '<p class="score-why" style="margin-top:26px">' +
+          esc(DATA.meta.materiality.note) + "</p>"
+        : "") +
     "</div></details>";
 }
 
 /* ------------------------------------- the power view: all companies */
 const ALL_COLUMNS = [
   { key: "company",   label: "Company",        get: (c) => c.company.toLowerCase() },
-  { key: "score",     label: "Signal",         r: 1, get: (c) => c.scores[state.seller] },
-  { key: "mw",        label: "Addressable MW", r: 1, get: (c) => c.addressable_mw[state.seller] },
-  { key: "projects",  label: "Projects",       r: 1, get: (c) => c.addressable_projects[state.seller] },
-  { key: "viability", label: "Viability",      r: 1, get: (c) => c.mean_viability || 0 },
-  { key: "momentum",  label: "Net momentum",   r: 1,
-    get: (c) => (c.momentum_positive || 0) - (c.momentum_negative || 0) },
-  { key: "cod",       label: "Earliest COD",   get: (c) => c.earliest_cod || "9999-99" },
+  { key: "score",     label: "Signal",         r: 1, get: (c) => c.scores[si()] },
+  { key: "mw",        label: "Addressable MW", r: 1, get: (c) => c.addressable_mw[si()] },
+  { key: "assets",    label: "Assets",         r: 1, get: (c) => c.addressable_projects[si()] },
+  { key: "op",        label: "Operating MW",   r: 1, get: (c) => c.operating_mw || 0 },
+  { key: "queue",     label: "Queued MW",      r: 1, get: (c) => c.total_queue_mw || 0 },
+  { key: "states",    label: "States",         get: (c) => (c.states || []).join(",") },
   { key: "conf",      label: "Confidence",     get: (c) => c.confidence.value },
   { key: "action",    label: "Action",
-    get: (c) => DATA.scoring.action_order.indexOf(c.actions[state.seller]) },
+    get: (c) => DATA.scoring.action_order.indexOf(c.actions[si()]) },
 ];
 
 function renderAll() {
-  const k = state.seller;
+  const k = state.seller, i = si();
   const cfg = sellerCfg(k);
   const col = ALL_COLUMNS.find((x) => x.key === state.allSort.key) || ALL_COLUMNS[1];
-  const rows = DATA.companies.slice().sort((a, b) => {
+  const sorted = DATA.companies.slice().sort((a, b) => {
     const x = col.get(a), y = col.get(b);
     const cmp = typeof x === "string" ? x.localeCompare(y) : x - y;
-    return (cmp || (b.scores[k] - a.scores[k])) * state.allSort.dir;
+    return (cmp || (b.scores[i] - a.scores[i])) * state.allSort.dir;
   });
+
+  /* Paged. Three thousand rows of DOM is slow to build and useless to read; the
+     screen that matters is still the twenty-account list. */
+  const pages = Math.max(1, Math.ceil(sorted.length / ALL_PAGE));
+  if (state.allPage >= pages) state.allPage = 0;
+  const from = state.allPage * ALL_PAGE;
+  const rows = sorted.slice(from, from + ALL_PAGE);
 
   $("screen").innerHTML =
     '<div class="page">' +
-      '<a class="backlink" href="#/accounts">&larr; Back to your top ' + TOP_N + "</a>" +
-      '<p class="lede">All ' + n0(rows.length) + " companies, scored for <b>" +
-        esc(cfg.label.toLowerCase()) + "</b>.</p>" +
-      '<p class="lede-sub">The full dataset, including accounts with nothing ' +
+      '<a class="backlink" href="#/accounts">&larr; Back to your accounts</a>' +
+      '<p class="lede">All ' + n0(sorted.length) + " companies, scored for <b>" +
+        esc(cfg.sells || cfg.label) + "</b>.</p>" +
+      '<p class="lede-sub">The full universe, including accounts with nothing ' +
         "addressable for this seller. Click a row for the company screen, or a column " +
-        "heading to sort.</p>" +
+        "heading to sort. Showing " + n0(from + 1) + "–" +
+        n0(Math.min(from + ALL_PAGE, sorted.length)) + ".</p>" +
       '<div class="all-scroll"><table class="alltable"><thead><tr>' +
         ALL_COLUMNS.map((x) =>
           '<th class="' + (x.r ? "r" : "") + '" data-col="' + esc(x.key) + '">' +
@@ -853,28 +1233,37 @@ function renderAll() {
             ? (state.allSort.dir < 0 ? " ↓" : " ↑") : "") + "</th>").join("") +
       "</tr></thead><tbody>" +
       rows.map((c) => {
-        const net = (c.momentum_positive || 0) - (c.momentum_negative || 0);
-        const act = DATA.scoring.actions[c.actions[k]];
+        const act = DATA.scoring.actions[c.actions[i]];
+        const where = (c.states || []).length > 2
+          ? n0(c.states.length) + " states" : (c.states || []).join(", ");
         return '<tr data-key="' + esc(c.company_key) + '">' +
           '<td class="nm">' + esc(c.company) + "</td>" +
-          '<td class="r num">' + n1(c.scores[k]) + "</td>" +
-          '<td class="r num">' + n0(c.addressable_mw[k]) + "</td>" +
-          '<td class="r num">' + n0(c.addressable_projects[k]) + "</td>" +
-          '<td class="r num">' + n1((c.mean_viability || 0) * 100) + "</td>" +
-          '<td class="r num">' + (net >= 0 ? "+" : "") + n1(net) + "</td>" +
-          "<td>" + esc(c.earliest_cod ? quarter(c.earliest_cod) : "—") + "</td>" +
+          '<td class="r num">' + n1(c.scores[i]) + "</td>" +
+          '<td class="r num">' + n0(c.addressable_mw[i]) + "</td>" +
+          '<td class="r num">' + n0(c.addressable_projects[i]) + "</td>" +
+          '<td class="r num">' + n0(c.operating_mw) + "</td>" +
+          '<td class="r num">' + n0(c.total_queue_mw) + "</td>" +
+          "<td>" + esc(where) + "</td>" +
           '<td><span class="pill">' + esc(c.confidence.label) + "</span></td>" +
           '<td><span class="pill">' + esc(act ? act.short : "") + "</span></td>" +
         "</tr>";
       }).join("") +
       "</tbody></table></div>" +
+      '<div class="pager">' +
+        '<button type="button" id="pPrev"' + (state.allPage ? "" : " disabled") +
+          ">&larr; Previous</button>" +
+        "<span>Page " + n0(state.allPage + 1) + " of " + n0(pages) + "</span>" +
+        '<button type="button" id="pNext"' +
+          (state.allPage + 1 < pages ? "" : " disabled") + ">Next &rarr;</button>" +
+      "</div>" +
     "</div>";
 
   for (const th of document.querySelectorAll(".alltable th")) {
     th.addEventListener("click", () => {
       const key = th.dataset.col;
       if (state.allSort.key === key) state.allSort.dir *= -1;
-      else state.allSort = { key: key, dir: (key === "company" || key === "cod") ? 1 : -1 };
+      else state.allSort = { key: key, dir: (key === "company" || key === "states") ? 1 : -1 };
+      state.allPage = 0;
       render();
     });
   }
@@ -882,6 +1271,9 @@ function renderAll() {
     tr.addEventListener("click", () =>
       go("#/company/" + encodeURIComponent(tr.dataset.key)));
   }
+  const prev = $("pPrev"), next = $("pNext");
+  if (prev) prev.addEventListener("click", () => { state.allPage--; render(); });
+  if (next) next.addEventListener("click", () => { state.allPage++; render(); });
 }
 
 /* --------------------------------------------------------------------- render */
@@ -890,18 +1282,35 @@ function render() {
   /* Every screen past the first needs to know what you sell. If it is not known --
      someone opening a shared link to a company, say -- ask the question once rather
      than guessing an answer. */
-  if (r.name !== "sell" && !state.seller) { renderChrome(); renderSell(); return; }
+  if (r.name !== "sell" && !state.seller) { renderChrome(); renderSell(null); return; }
 
   renderChrome();
-  if (r.name === "sell") renderSell();
+  if (r.name !== "sell" && !COMPANIES_READY) { renderLoading(); return; }
+  if (r.name === "sell") renderSell(r.group);
   else if (r.name === "company") renderCompany(r.key);
   else if (r.name === "all") renderAll();
   else renderAccounts();
   window.scrollTo(0, 0);
 }
 
+/* Shown only if someone picks what they sell before the records land. It states
+   what is happening rather than spinning, and the screen it was waiting for draws
+   itself as soon as the data arrives. */
+function renderLoading() {
+  $("screen").innerHTML =
+    '<div class="page"><div class="empty-note">' +
+    (LOAD_FAILED
+      ? "Could not load the company records beside this page.<br>" + esc(LOAD_FAILED)
+      : "Loading " + n0((DATA.meta.counts || {}).companies || 0) +
+        " company records&hellip;") +
+    "</div></div>";
+}
+
 function boot(data) {
   DATA = data;
+
+  DATA.scoring.seller_order.forEach((key, idx) => { SI[key] = idx; });
+  DATA.scoring.component_order.forEach((name, idx) => { CI[name] = idx; });
 
   let saved = null;
   try { saved = localStorage.getItem(STORE_KEY); } catch (err) { saved = null; }
@@ -916,17 +1325,26 @@ function boot(data) {
 }
 
 if (INLINE_DATA) {
+  COMPANIES_READY = true;
   boot(INLINE_DATA);
-} else {
-  fetch("dataset.json")
+} else if (HEAD) {
+  HEAD.companies = [];
+  boot(HEAD);
+  fetch("companies.json")
     .then((r) => r.json())
-    .then(boot)
+    .then((rows) => {
+      DATA.companies = rows;
+      COMPANIES_READY = true;
+      render();
+    })
     .catch((err) => {
-      document.getElementById("screen").innerHTML =
-        '<div class="page"><div class="empty-note">Could not load dataset.json beside ' +
-        "this page. Run <code>python3 -m pipeline.build</code> to rebuild it.<br>" +
-        esc(err) + "</div></div>";
+      LOAD_FAILED = String(err);
+      render();
     });
+} else {
+  document.getElementById("screen").innerHTML =
+    '<div class="page"><div class="empty-note">This page was built without data. ' +
+    "Run <code>python3 -m pipeline.build</code> to rebuild it.</div></div>";
 }
 </script>
 </body>

@@ -78,6 +78,37 @@ MW_SATURATION = 3000.0        # addressable MW, lower than v1's 5 GW since it is
 COUNT_SATURATION = 8          # addressable projects
 MOMENTUM_SATURATION = 4.0     # positive event points in the history window
 
+# The operating fleet needs its own saturations, and this is not a detail.
+#
+# A company's ERCOT queue and its operating fleet are differently shaped. Among the
+# 1,232 companies in the queue, the median holds 1 project and the 99th percentile
+# holds 6; the queue saturations above sit just past that, so full marks are rare and
+# the component discriminates. Among the 1,788 companies in the national operating
+# fleet the median holds 1 plant but the 99th percentile holds 79 and the largest
+# holds 284.
+#
+# Scoring an operating fleet against COUNT_SATURATION = 8 therefore gave full marks
+# to everything from 8 plants to 284 -- making the component that carries 35 of
+# asset management's 100 points a constant across most of its own pool. That is the
+# same failure the zeroed viability weight exists to avoid, and it was caught by
+# reading the top of the list rather than by any assertion.
+#
+# Calibrated to roughly the 99th percentile of the class they score.
+OPERATING_MW_SATURATION = 12000.0
+OPERATING_COUNT_SATURATION = 40
+
+
+def _blend(op_share: float, operating_value: float, queued_value: float) -> float:
+    """
+    Saturation for a pool that may hold both asset classes.
+
+    A linear blend on the pool's own composition, so a wholly operating pool is
+    scored on the operating scale, a wholly queued pool on the queue scale, and a
+    mixed pool lands between the two without a discontinuity at the boundary.
+    """
+    op_share = _clamp(op_share)
+    return op_share * operating_value + (1.0 - op_share) * queued_value
+
 # A project counts as addressable to a seller when its technology multiplier clears
 # this bar. Below it, the seller has nothing to sell into that project.
 ADDRESSABLE_MIN_MULTIPLIER = 0.35
@@ -207,6 +238,13 @@ BUYING_WINDOWS = {
     "storage_hardware": (9, 24, 12),
     "om": (-24, 6, 12),
     "interconnection": (30, 72, 18),
+    # Profiles added with the national build. The three that see no queued project at
+    # all (asset management, inspection, repair) are absent on purpose: their window
+    # lives in OPERATING_WINDOWS and a queue window would never be consulted.
+    "analytics": (-6, 24, 18),
+    "solar_equipment": (9, 24, 12),
+    "wind_equipment": (12, 30, 12),
+    "generators": (12, 30, 12),
 }
 WINDOW_FLOOR = 0.05
 
@@ -229,6 +267,47 @@ def buying_window_score(months_to_cod, seller_key: str) -> dict:
                     % (distance, side, low, high)}
 
 
+# An operating plant has no commercial operation date ahead of it, so "months to COD"
+# says nothing about when it is bought. The timing signal for an asset that already
+# runs is its age: equipment is maintained, inspected, refurbished and recontracted on
+# a schedule measured in years since it came online.
+#
+# This is the one place where the new market genuinely needs different arithmetic, so
+# it gets a second window function rather than a second scoring model. Everything else
+# -- the six components, their weights, the action matrix -- is unchanged.
+#
+# (full_lo_years, full_hi_years, ramp_years), read as plant age.
+OPERATING_WINDOWS = {
+    "all": (0, 60, 10),
+    "grid_software": (0, 30, 8),
+    "om": (3, 40, 3),
+    "asset_management": (1, 45, 2),
+    "inspection": (4, 45, 4),
+    "repair": (15, 65, 6),
+    "analytics": (0, 35, 8),
+    "generators": (20, 65, 8),
+}
+
+
+def operating_window_score(age_years, seller_key: str) -> dict:
+    """How well an operating plant's age lines up with when this seller is bought."""
+    low, high, ramp = OPERATING_WINDOWS.get(seller_key, OPERATING_WINDOWS["all"])
+    if age_years is None:
+        return {"value": 0.0, "note": "no operating year on file"}
+
+    if low <= age_years <= high:
+        return {"value": 1.0,
+                "note": "%d years old, inside the %d-%d year window"
+                        % (age_years, low, high)}
+
+    distance = low - age_years if age_years < low else age_years - high
+    value = max(WINDOW_FLOOR, 1.0 - distance / float(ramp))
+    side = "short of" if age_years < low else "beyond"
+    return {"value": value,
+            "note": "%d years old, %.0f years %s the %d-%d year window"
+                    % (age_years, distance, side, low, high)}
+
+
 # ------------------------------------------------------------------ seller ICP
 
 # Technology multipliers: how much of a project in this technology is addressable to
@@ -244,6 +323,8 @@ SELLER_PROFILES = {
         "label": "All signals (default)",
         "weights": {},
         "tech": {},
+        "asset_states": ("queued", "operating"),
+        "group": "all",
         "rationale": (
             "Balanced view with no seller assumption: fit, timing, viability, momentum "
             "and size weighted as published."
@@ -251,6 +332,10 @@ SELLER_PROFILES = {
     },
     "grid_software": {
         "label": "Grid software",
+        "group": "software",
+        # Monitoring and SCADA are bought both for plants being built and for plants
+        # already running, so this seller sees the whole universe.
+        "asset_states": ("queued", "operating"),
         "weights": {"icp_fit": 15, "buying_window": 25, "viability": 20,
                     "momentum": 20, "size": 5, "relevant_projects": 15},
         "tech": {"Storage": 1.00, "Solar": 0.90, "Wind": 0.85, "Gas": 0.75,
@@ -265,6 +350,9 @@ SELLER_PROFILES = {
     },
     "epc": {
         "label": "EPC services",
+        "group": "construction",
+        # You cannot build a plant that is already built.
+        "asset_states": ("queued",),
         "weights": {"icp_fit": 20, "buying_window": 30, "viability": 25,
                     "momentum": 10, "size": 10, "relevant_projects": 5},
         "tech": {"Storage": 1.00, "Solar": 0.95, "Wind": 0.70, "Gas": 0.60,
@@ -277,7 +365,9 @@ SELLER_PROFILES = {
         ),
     },
     "storage_hardware": {
-        "label": "Storage hardware",
+        "label": "Battery storage equipment",
+        "group": "equipment",
+        "asset_states": ("queued",),
         "weights": {"icp_fit": 35, "buying_window": 25, "viability": 20,
                     "momentum": 10, "size": 8, "relevant_projects": 2},
         "tech": {"Storage": 1.00, "Solar": 0.40, "Wind": 0.02, "Gas": 0.02,
@@ -292,6 +382,12 @@ SELLER_PROFILES = {
     },
     "om": {
         "label": "O&M services",
+        "group": "om",
+        # The category the national operating fleet changes most. Before this build an
+        # O&M seller saw only projects approaching commercial operation in Texas; the
+        # buyer of long-term operations and maintenance is overwhelmingly the owner of
+        # a plant that is already running.
+        "asset_states": ("queued", "operating"),
         "weights": {"icp_fit": 20, "buying_window": 30, "viability": 25,
                     "momentum": 5, "size": 15, "relevant_projects": 5},
         "tech": {"Storage": 1.00, "Solar": 0.90, "Wind": 0.85, "Gas": 0.60,
@@ -305,6 +401,10 @@ SELLER_PROFILES = {
     },
     "interconnection": {
         "label": "Interconnection consulting",
+        "group": "consulting",
+        # Interconnection work happens before a project exists. An operating plant is
+        # already connected, so it is not an opportunity here by definition.
+        "asset_states": ("queued",),
         "weights": {"icp_fit": 10, "buying_window": 35, "viability": 10,
                     "momentum": 30, "size": 5, "relevant_projects": 10},
         "tech": {"Storage": 0.95, "Solar": 0.95, "Wind": 0.90, "Gas": 0.85,
@@ -314,6 +414,142 @@ SELLER_PROFILES = {
             "30-72 months before COD and momentum rises to 30. Viability drops to 10 "
             "on purpose: a struggling project needs this help most, and a project "
             "already holding an interconnection agreement has passed the buying window."
+        ),
+    },
+    # ------------------------------------------------------------------------
+    # Activated by the national operating fleet.
+    #
+    # Each of these is a category the brief asked for, kept only because EIA-860M
+    # carries a signal that actually discriminates between accounts: plant age, plant
+    # count, capacity and technology. None of them invents a signal the data does not
+    # hold.
+    #
+    # Two components are deliberately zeroed for the operating-only profiles:
+    #
+    #   viability  An operating plant is built. The component would be the constant
+    #              1.0 for every account, which adds the same number to everyone's
+    #              score and discriminates between nobody -- while making the totals
+    #              incomparable with the queue profiles. Zero is the honest weight.
+    #   momentum   This build holds a single EIA snapshot, so there is no
+    #              month-over-month movement for an operating plant to show. Rather
+    #              than borrow the queue's momentum, which belongs to different
+    #              assets, these profiles score it at zero and say so.
+    #
+    # Both become scoreable once a second EIA snapshot is retained, which is the
+    # intelligence-feed phase.
+    # ------------------------------------------------------------------------
+    "asset_management": {
+        "label": "Asset management software",
+        "group": "software",
+        "asset_states": ("operating",),
+        "weights": {"icp_fit": 20, "buying_window": 20, "viability": 0,
+                    "momentum": 0, "size": 25, "relevant_projects": 35},
+        "tech": {"Storage": 1.00, "Solar": 0.95, "Wind": 0.95, "Gas": 0.90,
+                 "Nuclear": 0.85, "Hydro": 0.85, "Coal": 0.80, "Oil": 0.60,
+                 "Biomass": 0.80, "Other": 0.70},
+        "rationale": (
+            "Bought per site and per portfolio, so the count of operating plants "
+            "carries the most weight of any component in any profile at 35, and "
+            "capacity 25. An owner running forty small plants is a better account "
+            "than one running a single large one. Almost every technology needs asset "
+            "management, so ICP fit does little work here."
+        ),
+    },
+    "inspection": {
+        "label": "Inspection and monitoring",
+        "group": "om",
+        "asset_states": ("operating",),
+        "weights": {"icp_fit": 25, "buying_window": 30, "viability": 0,
+                    "momentum": 0, "size": 20, "relevant_projects": 25},
+        "tech": {"Solar": 1.00, "Wind": 1.00, "Storage": 0.80, "Gas": 0.70,
+                 "Hydro": 0.70, "Coal": 0.60, "Biomass": 0.60, "Nuclear": 0.50,
+                 "Oil": 0.40, "Other": 0.50},
+        "rationale": (
+            "Solar and wind carry the full multiplier because modules and blades are "
+            "inspected on a schedule and degrade visibly. The window opens at four "
+            "years, once original workmanship warranties are behind the owner, and "
+            "runs through the asset's working life."
+        ),
+    },
+    "repair": {
+        "label": "Equipment repair and refurbishment",
+        "group": "om",
+        "asset_states": ("operating",),
+        "weights": {"icp_fit": 20, "buying_window": 40, "viability": 0,
+                    "momentum": 0, "size": 25, "relevant_projects": 15},
+        "tech": {"Gas": 1.00, "Coal": 0.95, "Hydro": 0.90, "Wind": 0.85,
+                 "Oil": 0.80, "Biomass": 0.80, "Nuclear": 0.60, "Solar": 0.50,
+                 "Storage": 0.40, "Other": 0.60},
+        "rationale": (
+            "Age is the signal, so the buying window takes 40 -- the heaviest single "
+            "component of any profile -- and opens at fifteen years. Thermal and "
+            "rotating plant leads because it wears; batteries and modules are more "
+            "often replaced than repaired."
+        ),
+    },
+    "analytics": {
+        "label": "Energy analytics and AI",
+        "group": "software",
+        "asset_states": ("queued", "operating"),
+        "weights": {"icp_fit": 15, "buying_window": 15, "viability": 10,
+                    "momentum": 15, "size": 20, "relevant_projects": 25},
+        "tech": {"Storage": 1.00, "Solar": 0.95, "Wind": 0.95, "Gas": 0.85,
+                 "Nuclear": 0.70, "Hydro": 0.70, "Coal": 0.60, "Oil": 0.50,
+                 "Biomass": 0.60, "Other": 0.60},
+        "rationale": (
+            "Sold against portfolio scale and data volume rather than a single asset, "
+            "so plant count takes 25 and capacity 20. It is the one new profile that "
+            "sees both asset classes equally: an owner building and running at the "
+            "same time has the most to model."
+        ),
+    },
+    "solar_equipment": {
+        "label": "Solar equipment",
+        "group": "equipment",
+        "asset_states": ("queued",),
+        "weights": {"icp_fit": 35, "buying_window": 25, "viability": 20,
+                    "momentum": 10, "size": 8, "relevant_projects": 2},
+        "tech": {"Solar": 1.00, "Storage": 0.30, "Wind": 0.02, "Gas": 0.0,
+                 "Nuclear": 0.0, "Hydro": 0.0, "Coal": 0.0, "Oil": 0.0,
+                 "Biomass": 0.0, "Other": 0.05},
+        "rationale": (
+            "The same architecture as battery storage equipment with the multipliers "
+            "moved: only solar megawatts are addressable, so ICP fit carries 35. "
+            "Storage sits just under the addressability threshold on purpose -- a "
+            "standalone battery project buys no modules, even though many solar "
+            "developers also build storage."
+        ),
+    },
+    "wind_equipment": {
+        "label": "Wind equipment",
+        "group": "equipment",
+        "asset_states": ("queued",),
+        "weights": {"icp_fit": 35, "buying_window": 25, "viability": 20,
+                    "momentum": 10, "size": 8, "relevant_projects": 2},
+        "tech": {"Wind": 1.00, "Solar": 0.02, "Storage": 0.02, "Gas": 0.0,
+                 "Nuclear": 0.0, "Hydro": 0.0, "Coal": 0.0, "Oil": 0.0,
+                 "Biomass": 0.0, "Other": 0.05},
+        "rationale": (
+            "Only wind megawatts are addressable. The window opens earlier than solar "
+            "or storage, at 12 to 30 months before commercial operation, because "
+            "turbine orders carry the longest lead time of any major equipment "
+            "package in the dataset."
+        ),
+    },
+    "generators": {
+        "label": "Generators and turbines",
+        "group": "equipment",
+        "asset_states": ("queued", "operating"),
+        "weights": {"icp_fit": 30, "buying_window": 25, "viability": 15,
+                    "momentum": 5, "size": 15, "relevant_projects": 10},
+        "tech": {"Gas": 1.00, "Oil": 0.70, "Biomass": 0.50, "Coal": 0.40,
+                 "Solar": 0.0, "Wind": 0.0, "Storage": 0.0, "Nuclear": 0.0,
+                 "Hydro": 0.0, "Other": 0.10},
+        "rationale": (
+            "Two openings in one profile: new thermal projects in the queue 12 to 30 "
+            "months out, and operating thermal plants past twenty years old where "
+            "units are replaced rather than rebuilt. Coal keeps a partial multiplier "
+            "because gas conversion is a real opportunity."
         ),
     },
 }
@@ -329,9 +565,15 @@ def resolve_profile(seller_key: str) -> dict:
     return {
         "key": seller_key,
         "label": profile["label"],
+        "group": profile.get("group", "all"),
         "weights": weights,
         "tech": multipliers,
         "window": BUYING_WINDOWS.get(seller_key, BUYING_WINDOWS["all"]),
+        "operating_window": OPERATING_WINDOWS.get(seller_key),
+        # Which asset classes this seller can sell into at all. This is what keeps a
+        # storage-hardware seller from being shown a 1970s hydro plant and an
+        # equipment-repair seller from being shown a project that does not exist yet.
+        "asset_states": tuple(profile.get("asset_states", ("queued", "operating"))),
         "rationale": profile["rationale"],
     }
 
@@ -352,7 +594,15 @@ def score_project(project: dict, seller_key: str) -> dict:
     """
     seller = resolve_profile(seller_key)
     multiplier = seller["tech"].get(project["tech"], seller["tech"].get("Other", 0.3))
-    window = buying_window_score(project.get("months_to_cod"), seller_key)
+
+    # The one place the two asset classes diverge. A queued project is timed by the
+    # months left before commercial operation; a plant that already runs is timed by
+    # its age. Everything after this line is identical for both.
+    asset_state = project.get("asset_state", "queued")
+    if asset_state == "operating":
+        window = operating_window_score(project.get("age_years"), seller_key)
+    else:
+        window = buying_window_score(project.get("months_to_cod"), seller_key)
     viability = project.get("viability", 0.0)
     momentum = _clamp(project.get("momentum_positive", 0.0) / MOMENTUM_SATURATION)
 
@@ -363,8 +613,14 @@ def score_project(project: dict, seller_key: str) -> dict:
 
     return {
         "inr": project["inr"],
+        "asset_state": asset_state,
         "multiplier": multiplier,
-        "addressable": multiplier >= ADDRESSABLE_MIN_MULTIPLIER,
+        # Two independent tests. The technology has to be something this seller sells
+        # into, and the asset class has to be one this seller sells to at all. An
+        # equipment-repair seller and an EPC seller can both look at a gas plant and
+        # only one of them has an opportunity.
+        "addressable": (multiplier >= ADDRESSABLE_MIN_MULTIPLIER
+                        and asset_state in seller["asset_states"]),
         "window": window["value"],
         "window_note": window["note"],
         "viability": viability,
@@ -400,9 +656,18 @@ def score_company(profile_row: dict, seller_key: str) -> dict:
 
     scored = [score_project(p, seller_key) for p in projects]
     by_inr = {s["inr"]: s for s in scored}
-    paired = [(p, by_inr[p["inr"]]) for p in projects]
 
-    total_mw = sum(p["capacity_mw"] for p in projects) or 1.0
+    # ICP fit asks "what share of the assets of the kind I sell into is addressable",
+    # so the denominator is this seller's own universe, not everything the company
+    # owns. Without this, a utility with 20 GW of operating plant and one queued
+    # battery would score near zero for a storage-hardware seller purely for being
+    # large -- and the five original profiles would have changed meaning the moment a
+    # second asset class entered the list.
+    universe = [p for p in projects
+                if p.get("asset_state", "queued") in seller["asset_states"]]
+    paired = [(p, by_inr[p["inr"]]) for p in universe]
+
+    total_mw = sum(p["capacity_mw"] for p in universe) or 1.0
     addressable = [(p, s) for p, s in paired if s["addressable"]]
     addressable_mw = sum(p["capacity_mw"] for p, _ in addressable)
 
@@ -430,8 +695,18 @@ def score_company(profile_row: dict, seller_key: str) -> dict:
         _log_scale(positive, MOMENTUM_SATURATION)
         - min(MOMENTUM_NEGATIVE_CAP, negative / MOMENTUM_NEGATIVE_DIVISOR)
     )
-    size = _log_scale(pool_mw, MW_SATURATION)
-    relevant = _log_scale(len(pool), COUNT_SATURATION)
+
+    # Scale against whichever asset class this pool is actually made of.
+    op_mw = sum(p["capacity_mw"] for p, _ in pool
+                if p.get("asset_state") == "operating")
+    op_n = sum(1 for p, _ in pool if p.get("asset_state") == "operating")
+    mw_sat = _blend(op_mw / (pool_mw or 1.0),
+                    OPERATING_MW_SATURATION, MW_SATURATION)
+    count_sat = _blend(op_n / float(len(pool) or 1),
+                       OPERATING_COUNT_SATURATION, COUNT_SATURATION)
+
+    size = _log_scale(pool_mw, mw_sat)
+    relevant = _log_scale(len(pool), count_sat)
 
     # The driving project: the highest-ranked addressable project, which is what a
     # seller actually opens the conversation about.
@@ -444,6 +719,13 @@ def score_company(profile_row: dict, seller_key: str) -> dict:
             "tech": best_project["tech"],
             "capacity_mw": best_project["capacity_mw"],
             "county": best_project["county"],
+            # Geography and asset class travel with the driver so the generated copy
+            # can say "operates" or "is building" correctly, and can name the state on
+            # a dataset that is no longer one state wide.
+            "state": best_project.get("state", ""),
+            "asset_state": best_project.get("asset_state", "queued"),
+            "age_years": best_project.get("age_years"),
+            "operating_year": best_project.get("operating_year"),
             "cod": best_project["cod"],
             "stage": best_project["stage"],
             "rank_score": best_score["rank_score"],
@@ -454,18 +736,18 @@ def score_company(profile_row: dict, seller_key: str) -> dict:
     raw = {
         "icp_fit": {
             "sub": icp,
-            "detail": "%.0f%% of %s MW addressable (%d of %d projects)"
-                      % (icp * 100, _fmt(total_mw), len(pool), len(projects)),
+            "detail": "%.0f%% of %s MW addressable (%d of %d %s)"
+                      % (icp * 100, _fmt(total_mw), len(pool), len(universe),
+                         _asset_noun(seller["asset_states"], len(universe))),
             "basis": "capacity-weighted technology multipliers; addressable at >= %.2f"
                      % ADDRESSABLE_MIN_MULTIPLIER,
         },
         "buying_window": {
             "sub": window,
             "detail": (driver["window_note"] if driver else "nothing addressable to sell into"),
-            "basis": "%d%% best addressable project + %d%% capacity-weighted portfolio; "
-                     "window %d to %d months before COD"
+            "basis": "%d%% best addressable asset + %d%% capacity-weighted portfolio; %s"
                      % (WINDOW_BEST_SHARE * 100, WINDOW_PORTFOLIO_SHARE * 100,
-                        seller["window"][0], seller["window"][1]),
+                        _window_basis(seller)),
         },
         "viability": {
             "sub": viability,
@@ -483,12 +765,15 @@ def score_company(profile_row: dict, seller_key: str) -> dict:
         "size": {
             "sub": size,
             "detail": "%s MW addressable" % _fmt(pool_mw),
-            "basis": "log scale, %s MW = full marks" % _fmt(MW_SATURATION),
+            "basis": "log scale, %s MW = full marks" % _fmt(mw_sat),
         },
         "relevant_projects": {
             "sub": relevant,
-            "detail": "%d addressable project%s" % (len(pool), "" if len(pool) == 1 else "s"),
-            "basis": "log scale, %d projects = full marks" % COUNT_SATURATION,
+            "detail": "%d addressable %s"
+                      % (len(pool), _asset_noun(seller["asset_states"], len(pool))),
+            "basis": "log scale, %d %s = full marks"
+                     % (round(count_sat),
+                        _asset_noun(seller["asset_states"], 2)),
         },
     }
 
@@ -536,33 +821,68 @@ def score_company(profile_row: dict, seller_key: str) -> dict:
 # tell a seller nothing about which recommendation to trust.
 CONFIDENCE_WEIGHTS = {
     "identified_parent": 0.30,   # resolved to a named parent, not a bare SPV
-    "corroborated": 0.20,        # more than one project pointing the same way
+    "corroborated": 0.20,        # more than one asset pointing the same way
     "fleet": 0.20,               # matched to a real operating fleet
-    "ercot_live": 0.17,          # live pull rather than the bundled snapshot
-    "history": 0.13,             # month-over-month transitions available
+    "source_live": 0.17,         # live pull rather than the bundled snapshot
+    "record": 0.13,              # corroborating record over time
 }
 
 
 def data_confidence(profile_row: dict, ercot_live: bool, eia_live: bool,
                     transitions: int) -> dict:
-    """Confidence 0..1 plus a label and the reasons behind it."""
+    """
+    Confidence 0..1 plus a label and the reasons behind it.
+
+    Source-aware, because the two asset classes are evidenced differently. Before the
+    national build every company came from the ERCOT queue, so two of these five
+    weights could safely name ERCOT. A company known only from EIA-860M has no queue
+    pull and no queue history, and would have been capped at 0.70 -- unable to reach
+    High confidence no matter how strong the evidence. That would have been an
+    artefact of the scoring, not a fact about the account: an operating plant on a
+    federal filing, with a plant ID and an operating year, is stronger evidence that a
+    company is real than four snapshots of a queue it has applied to.
+
+    So each weight is awarded against whichever source actually backs the company, and
+    the reason text says which one it was.
+    """
     points = 0.0
     reasons = []
 
-    if ercot_live:
-        points += CONFIDENCE_WEIGHTS["ercot_live"]
-        reasons.append("live ERCOT pull")
-    else:
-        reasons.append("bundled ERCOT snapshot")
+    has_queue = (profile_row.get("active_projects") or 0) > 0
+    has_operating = (profile_row.get("operating_plants") or 0) > 0
 
-    history_share = min(1.0, transitions / 3.0)
-    points += CONFIDENCE_WEIGHTS["history"] * history_share
-    if transitions:
-        reasons.append("%d month-over-month comparison%s"
-                       % (transitions, "" if transitions == 1 else "s"))
+    # 1. Was the source behind this company pulled live?
+    if has_queue and has_operating:
+        live, which = (ercot_live and eia_live), "ERCOT and EIA"
+    elif has_queue:
+        live, which = ercot_live, "ERCOT"
     else:
-        reasons.append("no report history, momentum unverified")
+        live, which = eia_live, "EIA"
+    if live:
+        points += CONFIDENCE_WEIGHTS["source_live"]
+        reasons.append("live %s pull" % which)
+    else:
+        reasons.append("bundled %s snapshot" % which)
 
+    # 2. Corroborating record over time.
+    if has_queue:
+        share = min(1.0, transitions / 3.0)
+        points += CONFIDENCE_WEIGHTS["record"] * share
+        if transitions:
+            reasons.append("%d month-over-month comparison%s"
+                           % (transitions, "" if transitions == 1 else "s"))
+        else:
+            reasons.append("no report history, momentum unverified")
+    else:
+        # An operating plant is reported to EIA with a plant ID and the year it came
+        # online. That is a stronger temporal record than a queue diff, so it earns
+        # the weight in full -- and the reason names the year so a reader can see why.
+        points += CONFIDENCE_WEIGHTS["record"]
+        year = profile_row.get("oldest_plant_year")
+        reasons.append("operating capacity on federal record%s"
+                       % (" since %d" % year if year else ""))
+
+    # 3. Matched to a real operating fleet.
     if profile_row.get("fleet_matched") and eia_live:
         points += CONFIDENCE_WEIGHTS["fleet"]
         reasons.append("matched to EIA operating fleet")
@@ -572,16 +892,34 @@ def data_confidence(profile_row: dict, ercot_live: bool, eia_live: bool,
     else:
         reasons.append("no EIA fleet match")
 
+    # 4. Resolved to a company a seller can actually call, rather than a bare
+    #    single-purpose entity with no discoverable parent.
+    #
+    #    The brand-prefix and known-subsidiary tests were written for ERCOT, where the
+    #    interconnecting entity is almost always an SPV. EIA reports the operating
+    #    entity, which is usually a real business -- and a company running several
+    #    plants under one name across several sites is evidence of that, not a guess.
+    #    Without this an operator of 85 plants in 16 states was capped at Medium
+    #    confidence purely because its name matched no prefix in our list.
     rules = profile_row.get("rollup_rules") or []
+    plants = profile_row.get("operating_plants") or 0
+    counties = len(profile_row.get("counties") or [])
     if any(r.startswith("brand prefix") or r.startswith("known subsidiary") for r in rules):
         points += CONFIDENCE_WEIGHTS["identified_parent"]
         reasons.append("resolved to a named parent company")
+    elif plants >= 3 and counties >= 2:
+        points += CONFIDENCE_WEIGHTS["identified_parent"]
+        reasons.append("operates %d plants across %d counties under one name"
+                       % (plants, counties))
     else:
         reasons.append("single-purpose entity, parent not identified")
 
-    if profile_row.get("active_projects", 0) >= 2:
+    # 5. More than one asset pointing the same way, of either class.
+    assets = (profile_row.get("active_projects") or 0) + \
+             (profile_row.get("operating_plants") or 0)
+    if assets >= 2:
         points += CONFIDENCE_WEIGHTS["corroborated"]
-        reasons.append("%d projects corroborate" % profile_row["active_projects"])
+        reasons.append("%d assets corroborate" % assets)
 
     value = round(_clamp(points), 3)
     label = "High" if value >= 0.75 else "Medium" if value >= 0.50 else "Low"
@@ -694,6 +1032,28 @@ def recommend_action(score: float, confidence: float, addressable_projects: int)
         return "monitor"
 
     return "deprioritize"
+
+
+def _asset_noun(asset_states, count: int) -> str:
+    """"projects", "operating plants", or "assets" -- whichever this seller sees."""
+    plural = "" if count == 1 else "s"
+    if asset_states == ("operating",):
+        return "operating plant" + plural
+    if asset_states == ("queued",):
+        return "project" + plural
+    return "asset" + plural
+
+
+def _window_basis(seller: dict) -> str:
+    """Describe the buying window(s) that actually apply to this seller."""
+    parts = []
+    if "queued" in seller["asset_states"]:
+        low, high, _ = seller["window"]
+        parts.append("queued: %d to %d months before COD" % (low, high))
+    if "operating" in seller["asset_states"] and seller.get("operating_window"):
+        low, high, _ = seller["operating_window"]
+        parts.append("operating: %d to %d years old" % (low, high))
+    return "; ".join(parts) or "no window defined"
 
 
 def _fmt(value) -> str:

@@ -11,12 +11,12 @@ __pycache__/
 # and re-fetched by refresh.sh.
 data/raw/
 
-# Build outputs. Regenerate with ./refresh.sh -- committing an 8 MB generated
-# HTML file would bloat the history on every monthly refresh.
+# Build outputs. Regenerate with ./refresh.sh -- committing an 18 MB generated
+# file would bloat the history on every monthly refresh.
 data/dataset.json
 app/index.html
-app/index.split.html
-app/dataset.json
+app/companies.json
+app/index.standalone.html
 
 # Secrets. This project uses no credentials or API keys; these patterns exist so
 # that stays true.
