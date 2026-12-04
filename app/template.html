@@ -342,6 +342,43 @@ footer.app {
 footer.app a { color: var(--ink-2); }
 footer.app .r { margin-top: 7px; }
 
+/* ------------------------------------------------------------------ phones */
+/* A four-column table does not fit a phone: the later columns, including the only
+   button on the screen, are simply pushed out of view. Below this width each row
+   becomes a stacked card, so every account still shows its capacity, its reason and
+   its action without sideways scrolling. */
+@media (max-width: 760px) {
+  .shell, header.app .inner, .flagbar .inner { padding-left: 18px; padding-right: 18px; }
+  .sell-wrap { padding: 44px 0 72px; }
+  .sell-wrap h1 { font-size: 27px; }
+  .lede { font-size: 18px; }
+
+  .accounts thead { position: absolute; left: -9999px; }
+  .accounts, .accounts tbody, .accounts tr, .accounts td { display: block; width: 100%; }
+  .accounts tbody tr {
+    border: 1px solid var(--rule-2); border-radius: var(--radius);
+    background: var(--surface); padding: 18px 18px 16px; margin-bottom: 14px;
+  }
+  .accounts tbody td { border: 0; padding: 0 0 10px; }
+  .accounts tbody td:last-child { padding: 4px 0 0; text-align: left; }
+  .accounts tbody td:last-child .btn { display: block; text-align: center; }
+  .why { max-width: none; }
+  .size { white-space: normal; }
+
+  /* The project table stays a table -- its columns are read across -- but may
+     scroll sideways inside its own box rather than stretching the page. */
+  .proj-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .proj { min-width: 560px; }
+  .alltable { min-width: 820px; }
+  .all-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  .co-head h1 { font-size: 25px; }
+  .draft, .prose { max-width: none; }
+  .comp .cpts { margin-left: 0; }
+  header.app .inner { gap: 10px; }
+  .asof { width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -503,10 +540,14 @@ function renderSell() {
 /* --------------------------------------------------------- the account pool */
 /* Filters apply before the top twenty is taken, so narrowing to one county gives the
    best twenty in that county rather than whatever survives from a fixed list. */
+function qualified(c, k) {
+  return (c.addressable_projects[k] || 0) > 0 && c.actions[k] !== "deprioritize";
+}
+
 function pool() {
   const k = state.seller;
   return DATA.companies
-    .filter((c) => (c.addressable_projects[k] || 0) > 0)
+    .filter((c) => qualified(c, k))
     .filter((c) => !state.tech || Object.keys(c.tech_mw).indexOf(state.tech) !== -1)
     .filter((c) => !state.county || c.counties.indexOf(state.county) !== -1)
     .filter((c) => (c.addressable_mw[k] || 0) >= state.minMw)
@@ -523,10 +564,16 @@ function renderAccounts() {
 
   $("screen").innerHTML =
     '<div class="page">' +
-      '<p class="lede">' + n0(rows.length) + " companies with active buying signals for <b>" +
-        esc(cfg.label.toLowerCase()) + "</b>, as of " + esc(mdy(DATA.meta.as_of)) + ".</p>" +
-      '<p class="lede-sub">Highest opportunity signal first, out of ' + n0(all.length) +
-        " companies with something you can sell into." +
+      '<p class="lede">' + n0(rows.length) + " qualified " +
+        (rows.length === 1 ? "company" : "companies") +
+        " with active buying signals for <b>" + esc(cfg.label.toLowerCase()) +
+        "</b>, as of " + esc(mdy(DATA.meta.as_of)) + ".</p>" +
+      '<p class="lede-sub">Highest opportunity signal first' +
+        (all.length > rows.length
+          ? ", showing the top " + n0(rows.length) + " of " + n0(all.length) + " that qualify"
+          : " \u2014 every company that qualifies is listed") +
+        ". A company is listed when it has projects you can sell into and enough is " +
+        "happening on them to be worth your time." +
         (filtered ? " Filters applied." : "") + "</p>" +
 
       '<details class="filters" id="filters"' + (filtered ? " open" : "") + ">" +
@@ -556,7 +603,8 @@ function renderAccounts() {
 
       (rows.length
         ? '<table class="accounts"><thead><tr>' +
-            "<th>Company</th><th>Opportunity size</th><th>Why now</th><th>Action</th>" +
+            "<th>Company</th><th>Relevant project capacity</th><th>Why now</th>" +
+            "<th>Action</th>" +
           "</tr></thead><tbody>" +
           rows.map((c) => {
             const sub = (c.rollup_rules && c.rollup_rules.length > 1)
@@ -573,12 +621,14 @@ function renderAccounts() {
               '<td class="size num">' + esc(c.size_phrase[k]) + "</td>" +
               '<td class="why">' + esc(c.why_now[k]) + "</td>" +
               '<td><a class="btn" href="#/company/' + encodeURIComponent(c.company_key) +
-                '">See outreach</a></td>' +
+                '">View opportunity</a></td>' +
             "</tr>";
           }).join("") +
           "</tbody></table>"
-        : '<div class="empty-note">No company matches these filters. ' +
-          "Widen them to see accounts again.</div>") +
+        : '<div class="empty-note">' + (filtered
+            ? "No qualified company matches these filters. Widen them to see accounts again."
+            : "No company currently qualifies for this product. The model found " +
+              "nothing worth a call in this month's report.") + "</div>") +
 
       '<div><a class="quiet-link" href="#/all">See all companies</a></div>' +
     "</div>";
@@ -634,15 +684,15 @@ function renderCompany(key) {
     '<div class="page">' +
       '<a class="backlink" href="#/accounts">&larr; Back to your top ' + TOP_N + "</a>" +
       '<div class="co-head"><h1>' + esc(c.company) + "</h1>" +
-        '<div class="co-meta">' + esc(c.size_phrase[k]) + " addressable for " +
-          esc(cfg.label.toLowerCase()) +
+        '<div class="co-meta">' + esc(c.size_phrase[k]) + " you can sell " +
+          esc(cfg.label.toLowerCase()) + " into" +
           ((c.rollup_rules && c.rollup_rules.length > 1)
             ? " &middot; " + n0(c.rollup_rules.length) + " ERCOT entities rolled up"
             : "") +
       "</div></div>" +
 
       '<section class="block"><h2>What they’re building</h2>' +
-        '<table class="proj"><thead><tr>' +
+        '<div class="proj-scroll"><table class="proj"><thead><tr>' +
           "<th>Project</th><th>Technology</th><th class=\"r\">MW</th>" +
           "<th>County</th><th>Target online</th>" +
         "</tr></thead><tbody>" +
@@ -654,11 +704,13 @@ function renderCompany(key) {
             "<td>" + esc(p.county) + "</td>" +
             "<td>" + esc(p.cod ? quarter(p.cod) : "not stated") + "</td>" +
           "</tr>").join("") +
-        "</tbody></table>" +
+        "</tbody></table></div>" +
         '<p class="proj-note">' + n0(projects.length) + " project" +
-          (projects.length === 1 ? "" : "s") + " in the ERCOT queue, " +
-          n0(c.addressable_projects[k]) + " addressable for " +
-          esc(cfg.label.toLowerCase()) + ".</p>" +
+          (projects.length === 1 ? "" : "s") + " in the ERCOT queue" +
+          (c.addressable_projects[k] === projects.length
+            ? ", all of them relevant to " + esc(cfg.label.toLowerCase()) + "."
+            : ", " + n0(c.addressable_projects[k]) + " relevant to " +
+              esc(cfg.label.toLowerCase()) + ".") + "</p>" +
       "</section>" +
 
       '<section class="block"><h2>Why they need what you sell</h2>' +
@@ -794,7 +846,7 @@ function renderAll() {
       '<p class="lede-sub">The full dataset, including accounts with nothing ' +
         "addressable for this seller. Click a row for the company screen, or a column " +
         "heading to sort.</p>" +
-      '<table class="alltable"><thead><tr>' +
+      '<div class="all-scroll"><table class="alltable"><thead><tr>' +
         ALL_COLUMNS.map((x) =>
           '<th class="' + (x.r ? "r" : "") + '" data-col="' + esc(x.key) + '">' +
           esc(x.label) + (state.allSort.key === x.key
@@ -815,7 +867,7 @@ function renderAll() {
           '<td><span class="pill">' + esc(act ? act.short : "") + "</span></td>" +
         "</tr>";
       }).join("") +
-      "</tbody></table>" +
+      "</tbody></table></div>" +
     "</div>";
 
   for (const th of document.querySelectorAll(".alltable th")) {

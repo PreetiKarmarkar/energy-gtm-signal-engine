@@ -262,7 +262,7 @@ not 21, because it counts only scored changes on projects still in the queue.
 | Queue | [ERCOT GIS Report](https://www.ercot.com/gridinfo/resource) | Projects, entity, county, MW, fuel/technology, requested COD, study phase, IA date | ✅ |
 | Outcomes | Same workbook — Inactive, Cancellation, Commissioning sheets | Viability evidence and attributable outcomes | ✅ |
 | History | Previous 3 GIS Reports | Directional month-over-month momentum | ✅ |
-| Fleet | [EIA Form 860 / 860M](https://www.eia.gov/electricity/data/eia860m/) | Existing operating capacity per company | ⚠️ sample |
+| Fleet | [EIA Form 860 / 860M](https://www.eia.gov/electricity/data/eia860m/) | Existing operating capacity per company | ✅ |
 
 **Two parsing details that matter:**
 
@@ -274,12 +274,19 @@ not 21, because it counts only scored changes on projects still in the queue.
    `.xlsx` in the feed. Taking "the latest xlsx" silently parses the wrong workbook.
    The fetcher filters on the `GIS_Report` filename prefix.
 
-**EIA is currently unreachable** from this environment: its CDN serves an HTML landing
-page instead of the workbook to some non-browser clients. The parser detects this (every
-`.xlsx` is a zip and begins with `PK`) and falls back to the bundled sample. The live
-parser is real and runs whenever EIA answers with a workbook. **Every figure derived
-from the sample is badged `sample` in the UI**, including inside the generated "why now"
-sentence, so it cannot be pasted into an email without the caveat.
+3. **EIA's index advertises months it has not published.** This one was misdiagnosed
+   for several builds. The index links `december_generator2026.xlsx` and
+   `november_generator2026.xlsx`; requesting either returns **HTTP 200 with a redirect
+   to EIA's Electricity landing page**, not a 404 — 55,914 bytes of HTML where a 14 MB
+   workbook should be. Taking the first link therefore failed every time, and the
+   earlier read of that failure ("EIA blocks non-browser clients") was wrong: October
+   2026 and every month before it download normally with the same client and headers.
+   The fetcher now walks the index newest-first and takes the newest workbook that
+   actually arrives as a zip, reporting the skipped months in the UI's source line.
+
+The sample fallback is still wired and still honest: if nothing downloads, **every
+figure derived from it is badged `sample` in the UI**, including inside the generated
+"why now" sentence, so it cannot be pasted into an email without the caveat.
 
 The ERCOT sample, by contrast, is a *real frozen snapshot*, overwritten by every
 successful live pull, so the offline path always replays the last good report.
@@ -396,14 +403,15 @@ the project that drives the score:
 
 > **Tempus Power Management** — Prairie Horizon Energy Storage 1, a 102.1 MW storage
 > project in Robertson County, is targeting commercial operation in Q4 2027, and its
-> interconnection study is complete. They have 26 addressable projects totaling
-> 3,357 MW in the queue. In the last report, one project entered the queue. Note one
-> project in this account has slipped its online date in the last few reports. Already
-> operates 1,400 MW across 3 plants in Texas (sample fleet data).
+> interconnection study is complete.
 
-It reports the bad news too. A seller who walks into a slipping account without knowing
-is worse off than one who does. If nothing in a company's queue is addressable to the
-selected seller, the line says exactly that rather than inventing a reason to call.
+One sentence, because the account list gives it one column. The rest of what the
+pipeline knows about that account — portfolio size, what moved last month, which
+projects slipped, the operating fleet — is on the company screen, where there is room
+to read it. It reports the bad news too: a seller who walks into a slipping account
+without knowing is worse off than one who does. If nothing in a company's queue is
+relevant to the selected seller, the line says exactly that rather than inventing a
+reason to call.
 
 ## 8. Testing and verification
 
@@ -493,9 +501,10 @@ Stated plainly, because a scoring tool that hides its limits is worse than no to
    procurement, pipeline or closed-won records, because none exist in these sources.
    Treat the ranking as a prioritized research list, not a forecast. It makes no claim
    about conversion or revenue.
-2. **EIA fleet data in this build is illustrative, not real.** 24 of 1,232 companies
-   carry a fleet match and all are sample figures, badged throughout. Re-run
-   `./refresh.sh` from a network where EIA serves the workbook.
+2. **Fleet coverage is thin, though now real.** This build pulls EIA-860M live
+   (`october_generator2026.xlsx`, 2,507 Texas generators) and matches 56 of 1,232
+   companies to an operating fleet totalling 53,155 MW. The other 1,176 show no fleet
+   — mostly because of the name-join limitation below, not because they own nothing.
 3. **The ERCOT↔EIA join is a name join.** It misses fleets held under a
    differently-named operating subsidiary, which is most of them. A blank operating
    capacity means "no name match", not "owns nothing".

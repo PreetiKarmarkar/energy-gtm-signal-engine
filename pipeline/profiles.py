@@ -274,7 +274,13 @@ def build_why_now(profile: dict, scored: dict, as_of: dt.date) -> str:
                            + (" project" if profile["commissioned_projects"] == 1
                               else " projects")))
     if evidence:
-        lead += ", and " + " and ".join(evidence)
+        # The clause before this already carries an "and", so a second one runs the
+        # sentence together. Comma-separate everything but the last item.
+        if len(evidence) > 1:
+            joined = ", ".join(evidence[:-1]) + ", and " + evidence[-1]
+        else:
+            joined = evidence[0]
+        lead += ", and " + joined
 
     sentence = lead + "."
 

@@ -82,7 +82,10 @@ def _quarter(iso_date: str) -> str:
 
 def size_phrase(scored: dict) -> str:
     """
-    Opportunity size in plain language: "820 MW across 4 projects".
+    Relevant project capacity in plain language: "820 MW across 4 projects".
+
+    Capacity, not revenue: megawatts say how much plant is being built, and what that
+    is worth depends entirely on what the reader sells.
 
     Measured over addressable projects only, so it answers "how much of this is mine"
     rather than "how big is this company".

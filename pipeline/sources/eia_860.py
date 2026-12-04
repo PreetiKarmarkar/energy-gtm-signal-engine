@@ -85,12 +85,32 @@ def bucket_technology(text: str) -> str:
 # --------------------------------------------------------------------------- fetch
 
 
-def find_latest_workbook(timeout: int = 30) -> dict:
-    """
-    Scrape the EIA-860M index page for the newest generator workbook URL.
+class NotPublishedYet(RuntimeError):
+    """Raised when EIA advertises a workbook month it has not actually released."""
 
-    EIA renames these files every month (e.g. december_generator2026.xlsx) and moves
-    older ones into /archive/, so we read the index rather than guessing a filename.
+
+_MONTHS = ["january", "february", "march", "april", "may", "june", "july",
+           "august", "september", "october", "november", "december"]
+
+
+def _release_key(name: str):
+    """Sort key for a workbook filename like 'october_generator2026.xlsx'."""
+    m = re.match(r"([a-z]+)_generator(\d{4})\.xlsx$", name)
+    if not m:
+        return (0, 0)
+    month, year = m.group(1), int(m.group(2))
+    return (year, _MONTHS.index(month) + 1 if month in _MONTHS else 0)
+
+
+def find_workbook_candidates(timeout: int = 30, limit: int = 6) -> list:
+    """
+    Newest-first list of EIA-860M generator workbooks that the index advertises.
+
+    A list rather than a single answer, because the index routinely links months that
+    are not published yet. EIA answers a request for one of those with HTTP 200 and a
+    redirect to its Electricity landing page rather than a 404, so the only way to
+    tell a real release from an announced one is to ask for it and look at what comes
+    back. The caller walks this list until a response is really an .xlsx.
     """
     req = urllib.request.Request(EIA_860M_INDEX, headers=_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -100,12 +120,22 @@ def find_latest_workbook(timeout: int = 30) -> dict:
     if not links:
         raise RuntimeError("no generator workbook links found on EIA-860M index")
 
-    # The index lists the current month first; non-archive links are the current file.
-    current = [l for l in links if "/archive/" not in l] or links
-    href = current[0]
-    url = href if href.startswith("http") else EIA_860M_BASE + href
-    name = url.rsplit("/", 1)[-1]
-    return {"url": url, "name": name}
+    seen, candidates = set(), []
+    for href in links:
+        url = href if href.startswith("http") else EIA_860M_BASE + href
+        name = url.rsplit("/", 1)[-1]
+        if name in seen:
+            continue
+        seen.add(name)
+        candidates.append({"url": url, "name": name})
+
+    candidates.sort(key=lambda c: _release_key(c["name"]), reverse=True)
+    return candidates[:limit]
+
+
+def find_latest_workbook(timeout: int = 30) -> dict:
+    """The newest workbook the index advertises; may not be published yet."""
+    return find_workbook_candidates(timeout=timeout, limit=1)[0]
 
 
 def download_workbook(url: str, dest_path: str, timeout: int = 180) -> str:
@@ -114,9 +144,10 @@ def download_workbook(url: str, dest_path: str, timeout: int = 180) -> str:
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = resp.read()
     if not body.startswith(b"PK"):
-        # This is the common failure: EIA's CDN hands back its HTML landing page.
-        raise RuntimeError(
-            "EIA returned %d bytes of non-.xlsx content (likely an HTML landing page)"
+        # EIA answers a request for an unpublished month with its Electricity landing
+        # page under HTTP 200, so the magic bytes are the only reliable check.
+        raise NotPublishedYet(
+            "EIA returned %d bytes of non-.xlsx content (not published yet)"
             % len(body)
         )
     os.makedirs(os.path.dirname(dest_path) or ".", exist_ok=True)
@@ -285,20 +316,37 @@ def load(sample_path: str, cache_dir: str = "data/raw", allow_network: bool = Tr
     Returns {generators, is_sample, label, note}.
     """
     if allow_network:
+        skipped = []
         try:
-            found = find_latest_workbook()
-            path = os.path.join(cache_dir, found["name"])
-            if not os.path.exists(path):
-                download_workbook(found["url"], path)
-            generators = parse_workbook(path, state=state)
-            if not generators:
-                raise RuntimeError("parsed 0 %s generators from live EIA workbook" % state)
-            return {
-                "generators": generators,
-                "is_sample": False,
-                "label": found["name"],
-                "note": "Live pull from EIA-860M.",
-            }
+            # Walk the index newest-first. Months EIA has announced but not released
+            # answer with a landing page, so the first candidate is routinely not the
+            # newest *published* workbook; take the newest one that really downloads.
+            for found in find_workbook_candidates():
+                path = os.path.join(cache_dir, found["name"])
+                try:
+                    if not os.path.exists(path):
+                        download_workbook(found["url"], path)
+                except NotPublishedYet:
+                    skipped.append(found["name"])
+                    continue
+
+                generators = parse_workbook(path, state=state)
+                if not generators:
+                    raise RuntimeError(
+                        "parsed 0 %s generators from live EIA workbook" % state)
+                note = "Live pull from EIA-860M."
+                if skipped:
+                    note += (" %s announced on the index but not published yet."
+                             % ", ".join(skipped))
+                return {
+                    "generators": generators,
+                    "is_sample": False,
+                    "label": found["name"],
+                    "note": note,
+                }
+            raise RuntimeError(
+                "no published EIA-860M workbook among the newest %d announced (%s)"
+                % (len(skipped), ", ".join(skipped) or "none"))
         except (urllib.error.URLError, OSError, RuntimeError, KeyError, ValueError) as exc:
             fallback_reason = "%s: %s" % (type(exc).__name__, exc)
     else:
