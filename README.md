@@ -187,24 +187,32 @@ the list narrows the same ranking rather than asking a second question:
 
 ![The optional product filter](docs/01b-what-product.png)
 
-Twenty rows, four columns: who, how big in plain language, why now in one sentence, and
-one button. Twenty is a week of calling, not a dataset to browse — and it is *up to*
+Above the list, a **summary strip** reads three numbers straight off the rows on
+screen — the account count, their combined relevant capacity, and the earliest online
+date among them — so the shape of the list is visible before a seller reads a single
+row. Twenty rows, three columns: who, how big in plain language, and why now in one
+sentence. Twenty is a week of calling, not a dataset to browse — and it is *up to*
 twenty, because a list of 20 padded with weak accounts is worse than a list of 8 good
 ones. Interconnection consulting returns 8 outreach-ready accounts and says so.
 
-A line above the list states the coverage behind it, for whatever the current view is
-(the whole category, or one product once a chip narrows it), because the asset classes
-have different geography:
+**Every row is the link** — there is no button to find and click. A gray arrow at the
+right edge is the only affordance, and it turns the page's one accent color on hover;
+the row itself highlights, and the whole row answers a click, a tap or Enter on focus,
+with a screen-reader label naming the company underneath. The capacity column sets the
+megawatt figure large on its own line, with the project count in small gray text below
+it, rather than running both into one sentence-length cell.
 
-> **Operating plants** from EIA-860M operating generators, all 51 states. **Projects in
-> development** from EIA's planned pipeline, all 51 states. **Interconnection queue**
-> from the ERCOT interconnection queue, Texas only, which adds queue stage and
-> month-over-month movement there. Both update monthly; this build is from Dec 1, 2026.
+A quiet line above the list states what the underlying development-project data is
+and when it was last updated, in place of a boxed disclosure:
 
-Filters for state, county, technology and minimum MW sit in a bar that is collapsed by
-default, and they apply *before* the top twenty is taken, so narrowing to Wyoming
-returns the best twenty in Wyoming rather than whatever survives from a fixed national
-list. The county list re-scopes to the chosen state.
+> Development projects: ERCOT queue, Texas only · Updated Dec 1, 2026
+
+Filters for state, county, technology and minimum MW sit behind a **Filters** button
+that stays collapsed until opened, and carries a small count badge once any of the four
+is set, so a seller can tell at a glance that the list in front of them is narrowed.
+They apply *before* the top twenty is taken, so narrowing to Wyoming returns the best
+twenty in Wyoming rather than whatever survives from a fixed national list. The county
+list re-scopes to the chosen state.
 
 ![The geographic and technology filters](docs/02b-filters.png)
 
@@ -217,11 +225,18 @@ trust in one glance.
 
 ![One company](docs/03-company.png)
 
-One scrolling page, three sections, no tabs and no nested panels: **what they run and
-what they're building** (their assets, each tagged Operating or Development, with
-non-addressable classes dimmed), **why they need what you sell**, and **what to say**
-(a copyable opening message with one ask, plus the job titles that usually own the
-purchase).
+A **Copy message** button sits beside the company name, visible without scrolling, so
+the one action a rep takes most often never requires reading the whole page first; the
+full draft and its own copy button still live in the "What to say" section below, for
+anyone who wants to read the message before sending it. Under the name, the same
+three-number summary strip as screen 2 — relevant capacity, project count, earliest
+online date — gives the shape of the account before the detail does.
+
+Below that: one scrolling page, three sections, no tabs and no nested panels: **what
+they run and what they're building** (their assets, each tagged Operating or
+Development, with non-addressable classes dimmed), **why they need what you sell**, and
+**what to say** (a copyable opening message with one ask, plus the job titles that
+usually own the purchase).
 
 ![How we scored this company](docs/04-how-we-scored.png)
 
