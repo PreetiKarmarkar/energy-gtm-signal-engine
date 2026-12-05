@@ -342,55 +342,6 @@ section.block > h2 {
 .titles ul { margin: 0; padding-left: 20px; }
 .titles li { font-size: 15px; margin-bottom: 4px; }
 
-.need-list { margin: 0; padding-left: 20px; max-width: 60ch; }
-.need-list li { font-size: 15.5px; line-height: 1.6; margin-bottom: 7px; }
-
-.timeline { width: 100%; height: auto; display: block; }
-.tl-label {
-  font-family: "IBM Plex Sans", sans-serif; font-size: 12px; color: var(--ink-2);
-  line-height: 1.3; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-}
-.timeline-legend { font-size: 12.5px; color: var(--ink-3); margin: 10px 0 0; }
-
-.txmap {
-  background: var(--surface); border: 1px solid var(--rule);
-  border-radius: var(--radius); padding: 18px 20px 14px; margin-bottom: 22px;
-}
-.tx-svg { width: 100%; height: auto; max-height: 340px; display: block; }
-.tx-dot { cursor: pointer; transition: fill-opacity 0.15s; }
-.tx-dot:hover { fill-opacity: 1; stroke-width: 1.5; }
-.tx-legend {
-  display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px;
-  font-size: 12px; color: var(--ink-2);
-}
-.tx-leg-item { display: inline-flex; align-items: center; gap: 6px; }
-.tx-leg-item i {
-  display: inline-block; width: 9px; height: 9px; border-radius: 50%;
-}
-.tx-leg-size { color: var(--ink-3); }
-.tx-caption { font-size: 12.5px; color: var(--ink-3); margin: 10px 0 0; }
-.mapfilter {
-  display: inline-flex; align-items: center; gap: 8px; margin-top: 10px;
-  font-size: 13px; color: var(--ink-2);
-}
-.mapfilter button {
-  font: inherit; font-size: 12px; color: var(--accent); background: var(--accent-sft);
-  border: 0; border-radius: 999px; padding: 2px 10px; cursor: pointer;
-}
-
-.rank {
-  font-size: 13px; color: var(--ink-3); text-align: right; width: 1%;
-  padding-right: 10px !important;
-}
-.capbar {
-  margin-top: 7px; height: 4px; border-radius: 2px; background: var(--rule);
-  overflow: hidden;
-}
-.capbar i {
-  display: block; height: 100%; background: var(--accent); opacity: 0.55;
-  border-radius: 2px;
-}
-
 /* The expandable that holds everything the workflow screens removed. */
 .scorebox { margin-top: 64px; border-top: 1px solid var(--rule-2); padding-top: 18px; }
 .scorebox summary {
@@ -561,15 +512,6 @@ let DETAIL_FAILED = null;
 const STORE_KEY = "egse.seller";
 const TOP_N = 20;
 const ALL_PAGE = 100;
-/* One muted technology palette, shared by the Texas map and the company timeline,
-   distinguished by lightness as well as hue so it still reads for color-blind
-   users. Everything outside these four technologies (a handful of "Other" rows,
-   mostly battery/solar hybrids EIA codes as a combined fuel) takes the neutral. */
-const TECH_COLOR = {
-  Solar: "#b8872f", Wind: "#3f6e8c", Storage: "#7a5d8f",
-  Gas: "#6c6a5e", Other: "#9a978c",
-};
-function techColor(t) { return TECH_COLOR[t] || TECH_COLOR.Other; }
 
 const state = {
   /* What the user sells, as a category. This is the answer to the one question the
@@ -714,12 +656,6 @@ function classPhrase(states) {
 function copyFor(c, field, i) {
   const text = c[field][i];
   return (text && text.trim()) ? text : DATA.meta.no_opportunity[field];
-}
-/* need_bullets is a list, not a string, so it gets its own accessor instead of
-   overloading copyFor's trim/fallback logic for a shape that is not text. */
-function bulletsFor(c, i) {
-  const list = c.need_bullets && c.need_bullets[i];
-  return (list && list.length) ? list : [DATA.meta.no_opportunity.need];
 }
 
 /* Is this asset addressable to the seller at index i? The pipeline ships a bitmask
@@ -943,71 +879,6 @@ function coverageLine() {
     "</div>";
 }
 
-/* The Texas interconnection queue, plotted by county. One dot per queued project,
-   at its county centroid (the data has no finer-grained coordinate), sized by MW
-   and colored by technology. This is the whole state's queue, not scoped to the
-   category on screen -- a seller in any category may hold accounts anywhere on it
-   -- so it renders once, the same way, regardless of what the user picked on
-   screen 1. Degrades to nothing if the dataset carries no map rows at all. */
-const TX_BOUNDS = { latMin: 26.102923, latMax: 36.28637, lonMin: -106.24152, lonMax: -93.73925 };
-const TX_MAP_W = 640, TX_MAP_H = 404, TX_MAP_PAD = 20;
-function txProject(lat, lon) {
-  const b = TX_BOUNDS;
-  const x = TX_MAP_PAD + (lon - b.lonMin) / (b.lonMax - b.lonMin) * (TX_MAP_W - 2 * TX_MAP_PAD);
-  const y = TX_MAP_PAD + (b.latMax - lat) / (b.latMax - b.latMin) * (TX_MAP_H - 2 * TX_MAP_PAD);
-  return [x, y];
-}
-function renderTxMap() {
-  const rows = DATA.tx_queue_map || [];
-  if (!rows.length) return "";
-
-  /* Several projects share one county's centroid. Spread same-county dots on a
-     small fixed grid around the point so they read as several projects rather
-     than one dot that got bigger, without pretending to know a sub-county
-     location the data does not have. */
-  const byCounty = {};
-  rows.forEach((r) => { (byCounty[r.county] = byCounty[r.county] || []).push(r); });
-  const JIT = [[0, 0], [-7, -5], [7, -5], [-7, 5], [7, 5], [0, -9], [0, 9],
-               [-13, 0], [13, 0], [-13, -9], [13, -9], [-13, 9], [13, 9]];
-
-  const dots = rows.map((r) => {
-    const group = byCounty[r.county];
-    const jIdx = group.indexOf(r) % JIT.length;
-    const [px, py] = txProject(r.lat, r.lon);
-    const [jx, jy] = JIT[jIdx];
-    const cx = px + jx, cy = py + jy;
-    const rad = Math.max(2.6, Math.min(13, 0.62 * Math.sqrt(r.mw)));
-    const color = techColor(r.tech);
-    const tip = r.company + " — " + r.project + ", " + n1(r.mw) + " MW" +
-      (r.cod ? ", " + quarter(r.cod) : "") + " · " + r.county + " County";
-    return '<circle class="tx-dot" data-county="' + esc(r.county) + '" cx="' + cx.toFixed(1) +
-      '" cy="' + cy.toFixed(1) + '" r="' + rad.toFixed(1) + '" fill="' + color +
-      '" fill-opacity="0.72" stroke="' + color + '" stroke-width="0.75">' +
-      "<title>" + esc(tip) + "</title></circle>";
-  }).join("");
-
-  const legend = Object.keys(TECH_COLOR).map((t) =>
-    '<span class="tx-leg-item"><i style="background:' + TECH_COLOR[t] + '"></i>' + t + "</span>"
-  ).join("") + '<span class="tx-leg-item tx-leg-size">● size = MW</span>';
-
-  const filterNote = (state.st === "TX" && state.county)
-    ? '<div class="mapfilter">Filtered to <b>' + esc(state.county) +
-      ' County</b> <button type="button" id="mapClear">&times; Clear</button></div>'
-    : "";
-
-  return '<div class="txmap">' +
-    '<svg viewBox="0 0 ' + TX_MAP_W + " " + TX_MAP_H + '" class="tx-svg" role="img" ' +
-      'aria-label="Map of Texas interconnection queue projects by county">' +
-      dots +
-    "</svg>" +
-    '<div class="tx-legend">' + legend + "</div>" +
-    filterNote +
-    '<p class="tx-caption">ERCOT interconnection queue, Texas only — every ' +
-      "category's accounts may hold projects here. Click a county to filter the " +
-      "list below; hover a dot for the project.</p>" +
-  "</div>";
-}
-
 /* ---------------------------------------- screen 2: up to twenty accounts */
 function renderAccounts() {
   const g = groupCfg(state.group);
@@ -1037,8 +908,6 @@ function renderAccounts() {
           : "") + "</p>" +
 
       coverageLine() +
-
-      renderTxMap() +
 
       /* The product filter. Optional by design: the list is already answerable
          without it, and picking one narrows the same ranking rather than
@@ -1089,11 +958,10 @@ function renderAccounts() {
 
       (rows.length
         ? '<table class="accounts"><thead><tr>' +
-            "<th></th><th>Company</th><th>Relevant capacity</th><th>Signal</th>" +
+            "<th>Company</th><th>Relevant capacity</th><th>Why now</th>" +
             "<th>Action</th>" +
           "</tr></thead><tbody>" +
-          (() => { const maxMw = Math.max(1, ...rows.map((r) => r.c.addressable_mw[r.i] || 0));
-          return rows.map((row, idx) => {
+          rows.map((row) => {
             const c = row.c, i = row.i;
             const where = (c.states || []).length > 3
               ? n0(c.states.length) + " states"
@@ -1124,27 +992,20 @@ function renderAccounts() {
                   ? " &middot; also " + row.rel.filter((x) => x !== i).map((x) =>
                       esc(sellerCfg(DATA.scoring.seller_order[x]).label)).join(", ")
                   : "") + "</div>";
-            const barPct = Math.max(2, Math.round(
-              100 * (c.addressable_mw[i] || 0) / maxMw));
             return "<tr>" +
-              '<td class="rank num">' + (idx + 1) + "</td>" +
               '<td><div class="co-name">' + esc(c.company) + "</div>" +
                 relLine +
                 '<div class="co-sub">' + esc(sub) + "</div></td>" +
               /* size_phrase already names the asset class itself -- "85 operating
                  plants" for one class, "183 assets (160 operating, 23 in
                  development)" for a mix -- so a second class label underneath it
-                 only ever read as "operating plantsoperating plants". The bar
-                 beneath it is relative to the strongest company in this view, not
-                 to any fixed scale, so it only ever answers "how does this one
-                 compare to the rest on this screen". */
-              '<td class="size num">' + esc(c.size_phrase[i]) +
-                '<div class="capbar"><i style="width:' + barPct + '%"></i></div></td>' +
-              '<td class="why">' + esc(copyFor(c, "signal", i)) + "</td>" +
+                 only ever read as "operating plantsoperating plants". */
+              '<td class="size num">' + esc(c.size_phrase[i]) + "</td>" +
+              '<td class="why">' + esc(copyFor(c, "why_now", i)) + "</td>" +
               '<td><a class="btn" href="#/company/' + encodeURIComponent(c.company_key) +
                 '">View opportunity</a></td>' +
             "</tr>";
-          }).join(""); })() +
+          }).join("") +
           "</tbody></table>"
         : '<div class="empty-note">' + (filtered
             ? "No qualified company matches these filters. Widen them to see accounts again."
@@ -1175,20 +1036,6 @@ function wireFilters() {
       rerenderAfter(chip);
     });
   }
-  for (const dot of document.querySelectorAll(".tx-dot")) {
-    dot.addEventListener("click", () => {
-      state.st = "TX";
-      state.county = dot.dataset.county;
-      rerenderAfter(dot);
-    });
-  }
-  const mapClear = $("mapClear");
-  if (mapClear) {
-    mapClear.addEventListener("click", () => {
-      state.county = "";
-      rerenderAfter(mapClear);
-    });
-  }
   const t = $("fTech"), s = $("fState"), c = $("fCounty"), m = $("fMw"), clear = $("fClear");
   if (s) {
     s.addEventListener("change", () => {
@@ -1213,72 +1060,6 @@ function wireFilters() {
       rerenderAfter(clear);
     });
   }
-}
-
-/* A horizontal strip of when each non-operating asset is due online, relative to
-   today and to each other. Operating plants have no future date and are left off
-   this view entirely -- they already have their own age-sorted place in the table
-   above. A company with nothing dated (no queued or planned asset) gets no
-   timeline at all rather than an empty chart. */
-function renderTimeline(assets, asOf) {
-  const items = assets.filter((p) => p.asset_state !== "operating" &&
-    (p.cod || p.planned_year));
-  if (!items.length) return "";
-
-  const todayMs = new Date(asOf).getTime();
-  const dateOf = (p) => p.cod ? new Date(p.cod).getTime()
-    : new Date(p.planned_year + "-07-01").getTime();
-  const maxMs = Math.max(todayMs + 1, ...items.map(dateOf));
-  const span = maxMs - todayMs;
-
-  const W = 880, rowH = 28, padL = 16, padR = 170, topPad = 26, botPad = 22;
-  const plotW = W - padL - padR;
-  const H = topPad + items.length * rowH + botPad;
-  const x = (ms) => padL + ((ms - todayMs) / span) * plotW;
-
-  const startYear = new Date(todayMs).getFullYear();
-  const endYear = new Date(maxMs).getFullYear();
-  let ticks = "";
-  for (let y = startYear; y <= endYear + 1; y++) {
-    const cx = x(new Date(y + "-01-01").getTime());
-    if (cx < padL - 1 || cx > W - padR + 1) continue;
-    ticks += '<line x1="' + cx + '" y1="' + topPad + '" x2="' + cx + '" y2="' +
-      (H - botPad + 4) + '" stroke="var(--rule)" stroke-width="1"/>' +
-      '<text x="' + cx + '" y="' + (H - 6) + '" font-size="10" fill="var(--ink-3)" ' +
-      'text-anchor="middle">' + y + "</text>";
-  }
-
-  const bars = items.map((p, idx) => {
-    const cx = Math.min(W - padR - 26, Math.max(padL + 26, x(dateOf(p))));
-    const y = topPad + idx * rowH;
-    const color = techColor(p.tech);
-    const solid = p.stage === "IA signed";
-    const label = esc(p.project_name) + " &middot; " + n1(p.capacity_mw) + " MW";
-    return '<rect x="' + (cx - 26) + '" y="' + y + '" width="52" height="13" rx="6.5" ' +
-      'fill="' + (solid ? color : "none") + '" stroke="' + color + '" stroke-width="1.5" ' +
-      'fill-opacity="0.92"><title>' + esc(p.project_name + ", " + n1(p.capacity_mw) +
-      " MW, " + (p.cod ? quarter(p.cod) : p.planned_year)) + "</title></rect>" +
-      '<foreignObject x="' + (cx + 32) + '" y="' + (y - 2) + '" width="' +
-        (W - padR - cx - 24) + '" height="' + rowH + '">' +
-        '<div xmlns="http://www.w3.org/1999/xhtml" class="tl-label">' + label +
-        "</div></foreignObject>";
-  }).join("");
-
-  const todayX = x(todayMs);
-
-  return '<section class="block"><h2>When it is coming online</h2>' +
-    '<svg viewBox="0 0 ' + W + " " + H + '" class="timeline" role="img" ' +
-      'aria-label="Timeline of projects by target online date">' +
-      ticks +
-      '<line x1="' + todayX + '" y1="' + topPad + '" x2="' + todayX + '" y2="' +
-        (H - botPad + 4) + '" stroke="var(--ink-3)" stroke-dasharray="3,3"/>' +
-      '<text x="' + todayX + '" y="' + (topPad - 9) +
-        '" font-size="10" fill="var(--ink-3)" text-anchor="middle">Today</text>' +
-      bars +
-    "</svg>" +
-    '<p class="timeline-legend">Filled = interconnection agreement signed &middot; ' +
-      "outline = study underway or stage not yet reached.</p>" +
-  "</section>";
 }
 
 /* ------------------------------------------------- screen 3: one company */
@@ -1333,66 +1114,68 @@ function renderCompany(key) {
   $("screen").innerHTML =
     '<div class="page">' +
       '<a class="backlink" href="#/accounts">&larr; Back to your accounts</a>' +
-      '<div class="co-head"><h1>' + esc(c.company) + "</h1></div>" +
+      '<div class="co-head"><h1>' + esc(c.company) + "</h1>" +
+        '<div class="co-meta">' + esc(c.size_phrase[i]) + " you can sell " +
+          esc(cfg.sells || cfg.label) + " into" +
+          /* What this company is relevant for, inside the category the user
+             chose. The page reads as one opportunity, and this says plainly
+             which product that opportunity is, and what else fits. */
+          (rel.length > 1
+            ? " &middot; also relevant for " + esc(rel.filter((x) => x !== i)
+                .map((x) => sellerCfg(DATA.scoring.seller_order[x]).label)
+                .join(", "))
+            : "") +
+          ((c.states || []).length
+            ? " &middot; " + esc((c.states || []).length > 4
+                ? n0(c.states.length) + " states" : c.states.join(", "))
+            : "") +
+          ((c.rollup_rules && c.rollup_rules.length > 1)
+            ? " &middot; " + n0(c.rollup_rules.length) + " entities rolled up"
+            : "") +
+      "</div></div>" +
 
       '<section class="block"><h2>' + heading + "</h2>" +
         '<div class="proj-scroll"><table class="proj"><thead><tr>' +
-          "<th>Asset</th><th>Technology</th><th class=\"r\">MW</th>" +
+          "<th>Asset</th><th>Status</th><th>Technology</th><th class=\"r\">MW</th>" +
           "<th>Where</th><th>Timing</th>" +
         "</tr></thead><tbody>" +
-        (() => {
-          /* The status column repeated one word down the whole table for most
-             companies -- every queued account here says "Development" on every
-             row. Dropped, and folded into Timing only for whichever rows are
-             NOT this table's own majority class, so the one thing worth a
-             second look (a plant that is already operating inside an otherwise
-             all-queued account, say) still shows, instead of a column that says
-             the same word 20 times. */
-          const counts = {};
-          assets.forEach((p) => {
-            const st = p.asset_state || "queued";
-            counts[st] = (counts[st] || 0) + 1;
-          });
-          const majority = Object.keys(counts).reduce(
-            (a, b) => (counts[a] >= counts[b] ? a : b),
-            assets.length ? (assets[0].asset_state || "queued") : "queued");
-          return assets.map((p) => {
-            const op = p.asset_state === "operating";
-            const st = p.asset_state || "queued";
-            const tag = CLS[st] || CLS.queued;
-            const mine = allowed.indexOf(p.asset_state) !== -1;
-            const timing = op
+        assets.map((p) => {
+          const op = p.asset_state === "operating";
+          const tag = CLS[p.asset_state || "queued"] || CLS.queued;
+          /* An asset of a class this seller does not sell to is still shown -- it is
+             part of the account -- but dimmed, because it is not the opportunity. */
+          const mine = allowed.indexOf(p.asset_state) !== -1;
+          return '<tr class="' + (mine ? "" : "off") + '">' +
+            '<td class="pname">' + esc(p.project_name) + "</td>" +
+            '<td><span class="cls-tag ' + tag[1] + '">' + tag[0] + "</span></td>" +
+            "<td>" + esc(p.tech) + "</td>" +
+            '<td class="r num">' + n1(p.capacity_mw) + "</td>" +
+            "<td>" + esc(p.county + (p.state ? ", " + p.state : "")) + "</td>" +
+            "<td>" + esc(op
               ? (p.operating_year
                   ? "online " + p.operating_year +
                     (p.age_years !== null && p.age_years !== undefined
                       ? " · " + p.age_years + " yr" : "")
                   : "online, year not stated")
-              : (p.cod ? quarter(p.cod) : "not stated");
-            const timingCell = st === majority
-              ? esc(timing)
-              : '<span class="cls-tag ' + tag[1] + '">' + tag[0] + "</span> " + esc(timing);
-            return '<tr class="' + (mine ? "" : "off") + '">' +
-              '<td class="pname">' + esc(p.project_name) + "</td>" +
-              "<td>" + esc(p.tech) + "</td>" +
-              '<td class="r num">' + n1(p.capacity_mw) + "</td>" +
-              "<td>" + esc(p.county + (p.state ? ", " + p.state : "")) + "</td>" +
-              "<td>" + timingCell + "</td>" +
-            "</tr>";
-          }).join("");
-        })() +
+              : (p.cod ? quarter(p.cod) : "not stated")) + "</td>" +
+          "</tr>";
+        }).join("") +
         "</tbody></table></div>" +
-        (assets.length > c.addressable_projects[i]
-          ? '<p class="proj-note">The rest are dimmed: they are part of the ' +
-            "account but not of this opportunity.</p>"
-          : "") +
+        '<p class="proj-note">' +
+          (nOp ? n0(nOp) + " operating plant" + (nOp === 1 ? "" : "s") : "") +
+          (nOp && nDev ? " and " : "") +
+          (nDev ? n0(nDev) + " project" + (nDev === 1 ? "" : "s") +
+            " in the ERCOT queue" : "") +
+          ". " + n0(c.addressable_projects[i]) + " of them relevant to " +
+          esc(cfg.sells || cfg.label) + "." +
+          (assets.length > c.addressable_projects[i]
+            ? " The rest are dimmed: they are part of the account but not of this " +
+              "opportunity."
+            : "") + "</p>" +
       "</section>" +
 
-      renderTimeline(assets, DATA.meta.as_of) +
-
       '<section class="block"><h2>Why they need what you sell</h2>' +
-        '<ul class="need-list">' +
-          bulletsFor(c, i).map((b) => "<li>" + esc(b) + "</li>").join("") +
-        "</ul>" +
+        '<p class="prose">' + esc(copyFor(c, "need", i)) + "</p>" +
       "</section>" +
 
       '<section class="block"><h2>What to say</h2>' +
